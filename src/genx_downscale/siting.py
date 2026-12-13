@@ -248,8 +248,8 @@ def hydrogen(capacity, buses, gas_fleet, retired_gas, heat_rate=HYDROGEN_HEAT_RA
 
     heat_rate is a number in MMBtu/MWh given to every unit (default HYDROGEN_HEAT_RATE), or "plant" for the
     capacity-weighted heat rate (HeatRateLM_1) of the matched units: with within_zone="anchor" and matched units in
-    the pool, those at the unit's bus; otherwise, all of them. Pmin is 0, as in test_run. hydrogen_config.csv has no ramp
-    column; FULL_SIMULATION.jl sets the ramp to 10% of Pmax. Returns (units, report); report has one row per pool and
+    the pool, those at the unit's bus; otherwise, all of them. Pmin is 0, as in test_run. hydrogen_config.csv has no
+    ramp column; FULL_SIMULATION.jl sets the ramp to 10% of Pmax. Returns (units, report); report has one row per pool and
     technology.
     """
     if within_zone not in WITHIN_ZONE:

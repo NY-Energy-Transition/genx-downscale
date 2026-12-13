@@ -67,6 +67,7 @@ end
         @test throws(() -> G.read_capacity(path; iteration=1), ArgumentError, "matches 2 solutions")
         cap = G.read_capacity(path; iteration=1, mga="Max")
         @test only(cap.EndCap[cap.resource .== "NY_Z_J_hydrogen_hframe_cc_moderate_0"]) == 600.0
+        @test G.genx_gas_targets(path; scale=0.5, case_id="base")["A"] == 150.0
     end
 
     @testset "an MGA table saved as a workbook" begin

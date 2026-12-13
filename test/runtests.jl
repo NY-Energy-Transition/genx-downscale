@@ -27,4 +27,5 @@ scratch() = mktempdir()
 @testset "GenXTools" begin
     include("test_numerics.jl")
     include("test_genx.jl")
+    include("test_gas.jl")
 end

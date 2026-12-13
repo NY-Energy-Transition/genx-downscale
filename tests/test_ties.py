@@ -72,7 +72,7 @@ def test_caps_are_nonnegative_within_static_limits_and_every_source_is_mapped(tm
         source=sources.source, genx_lines="", share=0.0))
     tie_map.loc[tie_map.source == "Source_NEISO_37", ["genx_lines", "share"]] = ["NENG_Rest_to_NY_Z_F", 1.0]
     tie_map.loc[tie_map.source == "Source_PJM_75", ["genx_lines", "share"]] = ["NY_Z_A_to_PJM_Rest", 0.5]
-    tie_map.loc[tie_map.source == "Source_HQ_J_81", ["genx_lines", "share"]] = ["HQ_to_NY_Z_J", 1.0]
+    tie_map.loc[tie_map.source == "Source_HQ_J_82", ["genx_lines", "share"]] = ["HQ_to_NY_Z_J", 1.0]
     day_map = pd.DataFrame(dict(genx_rep=[1, 2, 1]))
     caps = genx_ties.tie_caps(gx, day_map, sources, tie_map)
     assert len(caps) == 72 and (caps >= 0).all().all()
@@ -80,8 +80,8 @@ def test_caps_are_nonnegative_within_static_limits_and_every_source_is_mapped(tm
         assert (caps[f"{s.source}_import"] <= s.import_mw).all() and (caps[f"{s.source}_export"] <= s.export_mw).all()
     assert (caps["Source_NEISO_37_import"] == 500).all() and (caps["Source_NEISO_37_export"] == 0).all()
     assert (caps["Source_PJM_75_export"] == 100).all() and (caps["Source_PJM_75_import"] == 0).all()
-    hq = caps["Source_HQ_J_81_import"].to_numpy()
-    assert hq[0] == 1250 and hq[1] == 0 and caps["Source_HQ_J_81_export"].iloc[1] == 100   # capped at static
+    hq = caps["Source_HQ_J_82_import"].to_numpy()
+    assert hq[0] == 1250 and hq[1] == 0 and caps["Source_HQ_J_82_export"].iloc[1] == 100   # capped at static
     with pytest.raises(ValueError, match="no row in the tie map"):
         genx_ties.tie_caps(gx, day_map, sources, tie_map.iloc[1:])
 
@@ -95,7 +95,7 @@ def test_fixed_cap_replaces_genx_flows_within_static_limits(tmp_path):
                               fixed={"Source_PJM_HTP_VFT_81": 975.0, "Source_NEISO_HVDC_80": 900.0})
     assert (caps["Source_PJM_HTP_VFT_81_import"] == 975).all() and (caps["Source_PJM_HTP_VFT_81_export"] == 975).all()
     assert (caps["Source_NEISO_HVDC_80_import"] == 530).all()            # held to the 530 MW static limit
-    assert (caps["Source_HQ_J_81_import"] == 0).all()                    # others still follow the map (share 0)
+    assert (caps["Source_HQ_J_82_import"] == 0).all()                    # others still follow the map (share 0)
     with pytest.raises(ValueError, match="does not have"):
         genx_ties.tie_caps(gx, day_map, sources, tie_map, fixed={"Source_Nowhere": 1.0})
 

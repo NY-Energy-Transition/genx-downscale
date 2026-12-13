@@ -1,0 +1,30 @@
+using GenXTools
+using CSV
+using DataFrames
+using Dates
+using JSON
+using SHA
+using Test
+using XLSX
+
+const G = GenXTools
+const DATA = joinpath(@__DIR__, "data")
+
+"""Whether `f()` throws an exception of type `T` whose message contains `text`."""
+function throws(f, T::Type, text::AbstractString)
+    try
+        f()
+    catch e
+        e isa T || rethrow()
+        return occursin(text, sprint(showerror, e))
+    end
+    return false
+end
+
+"""A temporary directory, removed when the tests end."""
+scratch() = mktempdir()
+
+@testset "GenXTools" begin
+    include("test_numerics.jl")
+    include("test_genx.jl")
+end

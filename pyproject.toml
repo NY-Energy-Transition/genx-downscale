@@ -1,7 +1,7 @@
 [project]
-name = "genx-downscale"
+name = "genx-tools"
 version = "0.1.0"
-description = "Downscale a GenX capacity-expansion case for New York to the inputs of a sienna_ny production-cost run"
+description = "Turn a GenX capacity-expansion case for New York into the inputs of an ACORN production-cost run"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

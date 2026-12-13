@@ -1,17 +1,18 @@
-# genx-downscale
+# genx-tools
 
-Downscale a GenX capacity-expansion solution for New York to the inputs of a
-[sienna_ny](https://github.com/britols/sienna_ny) production-cost run.
+Tools that turn a GenX capacity-expansion solution for New York into the inputs of an
+[ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run. Until 2026-12-13 the repository was
+named genx-downscale, and the package `genx_downscale`.
 
 ## Purpose
 
-GenX plans capacity for eight New York zones (two of them, C&E and G-I, combine NYISO load zones). sienna_ny dispatches
+GenX plans capacity for eight New York zones (two of them, C&E and G-I, combine NYISO load zones). ACORN.jl dispatches
 individual units at the buses of a reduced NYgrid network; it implements ACORN, a model of the New York State power
 system, in Sienna. This package covers the capacity side of that translation (which units a run has, their size, zone
-and bus) and the hourly limits on sienna_ny's interconnect Sources. Hourly series that depend on weather (wind and solar
+and bus) and the hourly limits on ACORN's interconnect Sources. Hourly series that depend on weather (wind and solar
 capacity factors, hydro, load) are to come from a separate repository, which will read the site list (`sites.csv`) that
 `build` writes. Until then, `series` gives each wind and solar unit the series of the nearest unit of the same kind in
-the reference run (the sienna_ny run a new run starts from, such as `test_run`), so that a run can go ahead.
+the reference run (the ACORN run a new run starts from, such as `test_run`), so that a run can go ahead.
 
 ### Differences from acorn-julia
 
@@ -42,8 +43,8 @@ There is no journal article on the package yet.
 
 ## Data reference
 
-The package reads GenX results and a sienna_ny run; neither is in this repository. It includes six reference tables,
-in `src/genx_downscale/data/`.
+The package reads GenX results and an ACORN run; neither is in this repository. It includes six reference tables,
+in `src/genx_tools/data/`.
 
 ### GenX results
 
@@ -65,26 +66,26 @@ In [vsrikrish/ny-energy-transition](https://github.com/vsrikrish/ny-energy-trans
 that use the package, `workflow/get_genx.sh` copies the least-cost Current Policy case and the study's MGA tables from
 two shared Google Drive folders.
 
-### sienna_ny run
+### ACORN run
 
-`build`, `series` and `ties` read a sienna_ny run directory, which holds `simulation.json` and
-`config/{gen,grid,load}/`. A run's hourly series are in a separate directory (sienna_ny's `time_series/<climate>/`, or
+`build`, `series` and `ties` read an ACORN run directory, which holds `simulation.json` and
+`config/{gen,grid,load}/`. A run's hourly series are in a separate directory (ACORN's `time_series/<climate>/`, or
 the one `series` writes), one file per series and year (`load_baseline_1983.csv`, `hydro_1983.csv`, ...), 8760 rows
-on the 2019 calendar in UTC. `build` and `gas` read sienna_ny's weekly fuel prices
+on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 (`time_series/fuelPriceWeekly_2023.csv`) with `--fuel-prices`.
 
 ### Data included in the package
 
-| File in `src/genx_downscale/data/` | Contents | Source |
+| File in `src/genx_tools/data/` | Contents | Source |
 |---|---|---|
 | `existing_thermal_fleet.csv` | the 227 existing NY thermal units, with heat rates, ramps and buses of the reduced NYgrid network (used by `gas`) | `Data/clcpa2040/config/thermal_config.csv` of [NatLabRockies/nygrid2sienna](https://github.com/NatLabRockies/nygrid2sienna), commit cbf9ca0 (BSD 3-Clause) |
 | `retired_generators_2025.csv` | PTIDs that nygrid2sienna marks unavailable in its 2040 cases (optional input to `gas --pre-retire`) | the same |
 | `goldbook_2026_in_service.csv` | zone, PTID, station-unit name and in-service date of the 688 units in Table III-2 (III-2a and III-2b), written by `goldbook`; `gas` retires gas units in order of these dates by default | NYISO's 2026 Load & Capacity Data report (Gold Book, https://www.nyiso.com/load-capacity-data-report-gold-book-) |
 | `goldbook_ptid_aliases.csv` | PTIDs in `existing_thermal_fleet.csv` whose plants the 2026 Gold Book lists under other PTIDs, each mapped to the PTID of the plant's first unit | the 2026 Gold Book |
-| `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | sienna_ny's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of the vsrikrish/sienna_ny fork |
-| `genx_tie_map.csv` | the GenX external lines that feed each sienna_ny interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
+| `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
+| `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
 
-`src/genx_downscale/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright
+`src/genx_tools/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright
 notice, and lists the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
 
 ## Installation
@@ -92,7 +93,7 @@ notice, and lists the four gas units in `existing_thermal_fleet.csv` that have n
 ### Dependencies
 
 The package needs Python 3.12 or later. It also needs numpy and pandas, with lower bounds that both acorn-julia's
-and sienna_ny's environments meet (tested on pandas 2.2.3 and 3.1.2). Reading acorn-julia's `.xlsx` workbooks also
+and ACORN.jl's environments meet (tested on pandas 2.2.3 and 3.1.2). Reading acorn-julia's `.xlsx` workbooks also
 needs openpyxl, in the `xlsx` extra. The tests use pytest. The versions below are those in `uv.lock`:
 
 | Package | Version | Repository Link | DOI |
@@ -111,8 +112,8 @@ There is no release yet, so install from the repository with [uv](https://github
 package on its own:
 
 ```
-git clone https://github.com/vsrikrish/genx-downscale.git
-cd genx-downscale
+git clone https://github.com/NY-Energy-Transition/genx-tools.git
+cd genx-tools
 uv sync
 uv run pytest
 ```
@@ -122,31 +123,31 @@ To read acorn-julia's `.xlsx` workbooks, run `uv sync --extra xlsx` instead of `
 As a submodule of another project, from that project's root:
 
 ```
-git submodule add https://github.com/vsrikrish/genx-downscale.git genx-downscale
-uv add --editable --no-workspace ./genx-downscale
+git submodule add https://github.com/NY-Energy-Transition/genx-tools.git genx-tools
+uv add --editable --no-workspace ./genx-tools
 ```
 
 (`--no-workspace` stops uv from making the submodule a workspace member, since it sits inside the other project.) To
-read acorn-julia's `.xlsx` workbooks, install the `xlsx` extra (`uv add --editable "./genx-downscale[xlsx]"`).
+read acorn-julia's `.xlsx` workbooks, install the `xlsx` extra (`uv add --editable "./genx-tools[xlsx]"`).
 
 vsrikrish/ny-energy-transition includes the package this way.
 
 ## Getting Started
 
-These commands build a new run from a GenX solution, starting from sienna_ny's `test_run`. `<sienna_ny>` is the path
-to a sienna_ny checkout, `<run>` the new run's name and `<study>` an MGA study directory. Run them in the environment
+These commands build a new run from a GenX solution, starting from ACORN's `test_run`. `<sienna_ny>` is the path
+to an ACORN.jl checkout, `<run>` the new run's name and `<study>` an MGA study directory. Run them in the environment
 where the package is installed (with `uv run` in front, or with its `.venv` activated).
 
 ```
-python -m genx_downscale.build --genx <GenX case dir> \
+python -m genx_tools.build --genx <GenX case dir> \
     --cpa <study>/MGA_Combined_Results/CPA_downscaled_capacity_p3.csv \
     --run <sienna_ny>/runs/test_run --out <sienna_ny>/runs/<run> \
     --fuel-prices <sienna_ny>/time_series/fuelPriceWeekly_2023.csv
 
-python -m genx_downscale.series --run <sienna_ny>/runs/<run> --reference <sienna_ny>/runs/test_run \
+python -m genx_tools.series --run <sienna_ny>/runs/<run> --reference <sienna_ny>/runs/test_run \
     --timeseries <sienna_ny>/time_series/historical --year 1983 --out-dir <sienna_ny>/runs/<run>/time_series
 
-python -m genx_downscale.ties --genx <GenX case dir> --run <sienna_ny>/runs/<run> \
+python -m genx_tools.ties --genx <GenX case dir> --run <sienna_ny>/runs/<run> \
     --timeseries <sienna_ny>/runs/<run>/time_series --year 1983 --norm-peak 31500 \
     --out-dir <sienna_ny>/runs/<run>/time_series
 ```
@@ -154,18 +155,18 @@ python -m genx_downscale.ties --genx <GenX case dir> --run <sienna_ny>/runs/<run
 `build` copies the reference run's `simulation.json` into the new run if it has none. Set three keys in it before
 running:
 - `"sim_years"` to the year given to `series` and `ties` (1983 above), since they write series for that year only;
-- `"tie_limits"` to `"hourly"`, so that sienna_ny reads the caps that `ties` writes;
+- `"tie_limits"` to `"hourly"`, so that ACORN reads the caps that `ties` writes;
 - `"thermal_formulation"` to `"dispatch_no_min"` (continuous, 0 to Pmax) or `"basic_uc"` (on/off binaries). The
   default, `"basic_dispatch"`, holds every thermal unit at or above Pmin in every hour, so every gas unit the GenX
   solution keeps would run in every hour.
 
 The `tie_limits` and `thermal_formulation` keys are in the `derating-genx-ties` branch of the
-[vsrikrish/sienna_ny](https://github.com/vsrikrish/sienna_ny) fork.
+[NY-Energy-Transition/ACORN.jl](https://github.com/NY-Energy-Transition/ACORN.jl) fork.
 
-Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<sienna_ny>/runs/<run>/time_series` in sienna_ny's `config.env` and
+Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<sienna_ny>/runs/<run>/time_series` in ACORN.jl's `config.env` and
 run `./run_simulation.sh` (`config.env` sets both, so values given on the command line are overwritten).
 
-GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` caps sienna_ny's `PJM_HTP_VFT` Source
+GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` caps ACORN's `PJM_HTP_VFT` Source
 at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
 
@@ -176,18 +177,18 @@ To rebuild the Gold Book table from the PDF (here the 2026 edition):
 
 ```
 pdftotext -layout 2026-Gold-Book-Public.pdf goldbook.txt
-python -m genx_downscale.goldbook goldbook.txt --out src/genx_downscale/data/goldbook_2026_in_service.csv
+python -m genx_tools.goldbook goldbook.txt --out src/genx_tools/data/goldbook_2026_in_service.csv
 ```
 
 ## Contribution Guidelines
 
-Please report bugs in the repository's [GitHub issues](https://github.com/vsrikrish/genx-downscale/issues), and propose
-changes as pull requests.
+Please report bugs in the repository's
+[GitHub issues](https://github.com/NY-Energy-Transition/genx-tools/issues), and propose changes as pull requests.
 `uv run pytest` runs the tests in `tests/`.
 
 ## API Reference
 
-There is no documentation site. The modules are in `src/genx_downscale/`:
+There is no documentation site. The modules are in `src/genx_tools/`:
 
 | Module | Writes |
 |---|---|
@@ -201,12 +202,12 @@ There is no documentation site. The modules are in `src/genx_downscale/`:
 | `genx` | (reader) one table of NY resources with class and capacity |
 | `zones` | (constants) GenX zones and the NYISO zones each covers |
 | `goldbook` | `data/goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |
-| `sienna` | (reader) Sources and net load of a sienna_ny run |
+| `sienna` | (reader) Sources and net load of an ACORN run |
 
 Each module's docstring gives its method, inputs and outputs; `--help` on a command prints its docstring with the
 options. The siting rules are in `siting.py`'s docstring; `docs/design.md` records how they were chosen.
 
 ## License
 
-The code is under the MIT license (`LICENSE`). Files in `src/genx_downscale/data/` keep the licenses listed in
+The code is under the MIT license (`LICENSE`). Files in `src/genx_tools/data/` keep the licenses listed in
 that directory's README.

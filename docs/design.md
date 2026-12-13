@@ -1,10 +1,11 @@
 # Design of the siting modules
 
 Written on 2026-12-07, before `buses`, `cpa`, `siting`, `build` and `series` existed. For each kind of resource it gives
-what acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what sienna_ny's
+what acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what ACORN.jl's
 `test_run` contains, and the rule first proposed. Some of those proposals were replaced (storage and offshore wind,
 for instance). The last five sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, and the
-rules added while implementing them; `siting.py`'s docstring states the rules as implemented.
+rules added while implementing them; `siting.py`'s docstring states the rules as implemented. ACORN.jl was named
+sienna_ny until 2026-12-13; the dated decisions below use that name.
 
 Terms used below:
 - A pool is named by its GenX zone and covers that zone's NYISO load zones: C&E covers C and E, G-I covers G, H and I,
@@ -14,9 +15,9 @@ Terms used below:
 - A CPA is a candidate project area in GenX's downscaling of new wind and solar; MGA is modeling to generate
   alternatives.
 
-## What sienna_ny reads
+## What ACORN reads
 
-| File (`config/gen/`) | Columns sienna_ny uses | GenX class |
+| File (`config/gen/`) | Columns ACORN uses | GenX class |
 |---|---|---|
 | `thermal_config.csv` | Name, bus_id, zone, FuelType, UnitType, Pmin, Pmax, maxRamp10, HeatRateLM_1, HeatRateLM_0 | natural_gas (`gas.py`) |
 | `nuclear_config.csv` | Name, bus_id, Pmin, Pmax, maxRamp10 | nuclear |
@@ -49,7 +50,7 @@ Heat rates and fuel prices would come from the GenX case's Thermal.csv and Fuels
 **Pumped hydro.** acorn-julia drops it. test_run has A (bus 54, NIAGARA W, 240 MW) and F (bus 40, NEW SEATHED,
 1,166.7 MW), each with 15.5 hours of energy, entered by hand; both equal the least-cost case. Proposed: GenX's EndCap
 and EndEnergyCap per pool, at the bus of the existing plant in that pool (Lewiston in A, Blenheim-Gilboa in F), and an
-error if GenX puts pumped hydro in a pool with no plant. sienna_ny's `bus_config.csv` has a bus 38 named GILBOA in
+error if GenX puts pumped hydro in a pool with no plant. ACORN's `bus_config.csv` has a bus 38 named GILBOA in
 zone E, while the Gold Book lists Gilboa 1 to 4 in F; test_run uses bus 40.
 
 **Nuclear.** acorn-julia keeps zone C's units by hand. test_run has Ginna, FitzPatrick and Nine Mile Point 1 and 2,
@@ -82,7 +83,7 @@ of it. Of the CPA rows on NY clusters, 10,765 of 60,616 lie in Pennsylvania, Mas
 in the least-cost case they hold 6,376 of 31,878 MW of `cpa_mw`.
 
 Proposed: one site per CPA, with Pmax = `cpa_mw` scaled so that the cluster sums to its EndCap. The sites at each bus
-are then merged into one sienna_ny unit, whose coordinates for the weather series are the capacity-weighted centroid
+are then merged into one ACORN unit, whose coordinates for the weather series are the capacity-weighted centroid
 of its sites. A GenX case directory without CPA output needs a fallback (see decisions).
 
 **Offshore wind.** acorn-julia makes one point per GenX row: a random point in the zone, moved 10 to 40 km offshore
@@ -104,7 +105,7 @@ distributed solar use buses of any type. Within the zone it finds the nearest bu
 passes (longitude, latitude), where scikit-learn expects (latitude, longitude). A site whose zone has no candidate bus
 is skipped without a warning, so its capacity drops out.
 
-Proposed: great-circle distance with the coordinates in the right order, candidates from sienna_ny's `bus_config.csv`
+Proposed: great-circle distance with the coordinates in the right order, candidates from ACORN's `bus_config.csv`
 (busIdx, zone, xcoord, ycoord) within the site's NYISO zone, and an error when a zone has no candidate bus.
 
 Random points inside zones need the NYISO load-zone polygons (acorn-julia's `NYISO_Load_Zone_Dissolved.shp`) and
@@ -153,21 +154,21 @@ GenX left unchanged (StartCap = EndCap).
 1. Get GenX's flexible-demand inputs, which the local copies of the case lack: each resource's
    `Max_Flexible_Demand_Delay`, `Max_Flexible_Demand_Advance` and `Flexible_Demand_Energy_Eff`, and its hourly
    profile from `Generators_variability.csv`.
-2. Check whether sienna_ny's load already includes this demand. GenX's flexible demand only moves demand between
+2. Check whether ACORN's load already includes this demand. GenX's flexible demand only moves demand between
    hours, so its baseline profile is part of `Demand_data.csv` (PowerGenome adds it to the regional load).
-   sienna_ny's load includes `load_ev` (scaled by 0.2166 in test_run). If the scaled EV energy matches GenX's EV
-   energy, sienna_ny already has this demand, and only its timing needs to become flexible.
+   ACORN's load includes `load_ev` (scaled by 0.2166 in test_run). If the scaled EV energy matches GenX's EV
+   energy, ACORN already has this demand, and only its timing needs to become flexible.
 3. PowerSimulations 0.33.5 has no formulation that shifts load in time: StaticPowerLoad is fixed, and
    PowerLoadInterruption and PowerLoadDispatch curtail load at a cost. Flexible demand could be represented in two
    ways:
    - A virtual battery per zone, written to `storage_config.csv` and sited as storage is. Its power is the flexible
      capacity, its energy that times the maximum delay, its efficiency GenX's, and its state of charge returns to the
-     starting value at the end of each simulation step (each day's problem). This needs two changes to sienna_ny: a
+     starting value at the end of each simulation step (each day's problem). This needs two changes to ACORN: a
      per-unit storage efficiency in place of the fixed 0.92, and an end-of-step energy target for these units only.
      The battery limits only the energy deferred at any time. It does not limit how long each MWh waits, or how much
      demand is deferred in an hour, which GenX caps at that hour's flexible demand (the profile in step 1).
    - A custom PowerSimulations formulation with GenX's flexible-demand constraints. It reproduces GenX's
-     representation but needs a new device model in sienna_ny.
+     representation but needs a new device model in ACORN.
 4. Run one year with flexible demand and the same year without it, and compare load shedding and hydrogen use.
 
 ## Rules added while implementing (not yet reviewed)

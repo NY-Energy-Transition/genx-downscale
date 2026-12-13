@@ -24,7 +24,7 @@ Wind and solar units get new names (<technology>_<bus>, dpv_<bus>) that the refe
 the weather repository writes their series, series.py copies the series of the nearest reference unit.
 
 Example:
-  python -m genx_downscale.build --genx <GenX case dir> \\
+  python -m genx_tools.build --genx <GenX case dir> \\
       --cpa <study>/MGA_Combined_Results/CPA_downscaled_capacity_p3.csv \\
       --run <sienna_ny>/runs/test_run --out <sienna_ny>/runs/genx_lc \\
       --fuel-prices <sienna_ny>/time_series/fuelPriceWeekly_2023.csv

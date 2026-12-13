@@ -9,7 +9,7 @@ missing; gas.py treats a gas unit without a date as the oldest.
 
 Example (2026 Gold Book, https://www.nyiso.com/load-capacity-data-report-gold-book-):
   pdftotext -layout 2026-Gold-Book-Public.pdf goldbook.txt
-  python -m genx_downscale.goldbook goldbook.txt --out src/genx_downscale/data/goldbook_2026_in_service.csv
+  python -m genx_tools.goldbook goldbook.txt --out src/genx_tools/data/goldbook_2026_in_service.csv
 """
 import argparse
 import re

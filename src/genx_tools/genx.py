@@ -48,7 +48,7 @@ def classify(technology):
     for pattern, cls in CLASSES:
         if re.fullmatch(pattern, technology):
             return cls
-    raise ValueError(f"GenX technology {technology!r} matches no class in genx_downscale.genx.CLASSES")
+    raise ValueError(f"GenX technology {technology!r} matches no class in genx_tools.genx.CLASSES")
 
 
 def _read_table(path):

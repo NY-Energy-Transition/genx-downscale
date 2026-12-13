@@ -1,12 +1,12 @@
-"""Tests for genx_downscale.ties on a small synthetic GenX case."""
+"""Tests for genx_tools.ties on a small synthetic GenX case."""
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from genx_downscale import sienna as grid
-from genx_downscale import ties as genx_ties
+from genx_tools import sienna as grid
+from genx_tools import ties as genx_ties
 
 GRID = Path(__file__).resolve().parent / "data"          # copies of sienna_ny test_run config/grid files
 NZ = 13

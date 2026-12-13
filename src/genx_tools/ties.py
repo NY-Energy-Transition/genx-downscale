@@ -24,7 +24,7 @@ Writes to --out-dir, for year label Y:
   tie_limits_Y_summary.csv per Source: static caps, mean and max caps, hours with a zero cap.
 
 Example:
-  python -m genx_downscale.ties --genx <GenX case dir> --run <sienna_ny>/runs/test_run \\
+  python -m genx_tools.ties --genx <GenX case dir> --run <sienna_ny>/runs/test_run \\
       --timeseries <sienna_ny>/time_series/historical --year 1983 --norm-peak 31500 \\
       --out-dir <sienna_ny>/time_series/historical
 """

@@ -13,7 +13,7 @@ file of --timeseries into <out-dir>, and writes <out-dir>/borrowed_series.csv (u
 it copies, distance in km).
 
 Example:
-  python -m genx_downscale.series --run <sienna_ny>/runs/genx_lc --reference <sienna_ny>/runs/test_run \\
+  python -m genx_tools.series --run <sienna_ny>/runs/genx_lc --reference <sienna_ny>/runs/test_run \\
       --timeseries <sienna_ny>/time_series/historical --year 1983 --out-dir <sienna_ny>/runs/genx_lc/time_series
 """
 import argparse
@@ -69,7 +69,7 @@ def borrow(run, reference, timeseries, years, out_dir):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", required=True, help="run directory written by genx_downscale.build")
+    ap.add_argument("--run", required=True, help="run directory written by genx_tools.build")
     ap.add_argument("--reference", required=True, help="reference run whose units have series (e.g. runs/test_run)")
     ap.add_argument("--timeseries", required=True, help="the reference run's series (time_series/<climate>)")
     ap.add_argument("--year", required=True, nargs="+", help="years of the series")

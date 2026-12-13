@@ -3,7 +3,7 @@
 Written on 2026-12-07, before `buses`, `cpa`, `siting`, `build` and `series` existed. For each kind of resource it gives
 what acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what sienna_ny's
 `test_run` contains, and the rule first proposed. Some of those proposals were replaced (storage and offshore wind,
-for instance). The last four sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, and the
+for instance). The last five sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, and the
 rules added while implementing them; `siting.py`'s docstring states the rules as implemented.
 
 Terms used below:
@@ -137,6 +137,12 @@ polygons could be an optional extra.
 4. Flexible demand (1,219 MW in the least-cost case) needs a plan; see the proposal below. Later the same day: it
    will be a virtual battery (item 3 below), built on a later fork of sienna_ny, not this one.
 
+## Decision (Vivek Srikrishnan, 2026-12-13)
+
+1. Hydrogen, or other new generation, is distributed within a zone in proportion to load. GenX says only which zone
+   the capacity is in; test_run's placement of all of zone J's hydrogen (6,855 MW) at bus 81, where no plant stood
+   historically, is arbitrary.
+
 ## Flexible demand (proposal; virtual battery chosen, for a later fork)
 
 In the least-cost case, New York's flexible demand is 1,200 MW of light-duty EV charging (`trans_light_duty_1`) and
@@ -172,15 +178,27 @@ GenX left unchanged (StartCap = EndCap).
   solar, and offshore wind (GenX's CPA table has no offshore clusters) are spread in proportion to the reference
   run's capacity of that kind in the pool, or evenly where it has none. Offshore wind therefore sits at onshore bus
   coordinates, and a weather-based series for it needs offshore points.
-- Storage and distributed solar are split across a pool's NYISO zones by baseline load, each zone's share at its
-  largest-load bus. Battery technologies stay separate units, so each keeps its duration.
-- New hydrogen, and retrofits in a pool where no gas retires, go to gas units sampled from the pool's existing fleet:
-  units of the hydrogen technology's type (combined cycle, or combustion turbines and jet engines), else any gas
-  unit. This samples for all new hydrogen, including in pools where gas retires; decision 2 of 2026-12-07 sampled
-  only where no gas retires. In a pool with no gas units, the capacity is split by zone load. Every hydrogen unit has
-  a heat rate of 6.08 MMBtu/MWh (decision of 2026-12-08). `--hydrogen-heat-rate plant` gives each unit the
-  capacity-weighted heat rate of the gas units at its bus, or, in a pool with no gas units, of units sampled
-  elsewhere in New York.
+- Storage, distributed solar and hydrogen are spread over each pool's buses in proportion to their baseline load
+  (decision of 2026-12-13). This replaces the location in decision 2 of 2026-12-07 (the retired gas units' buses) and
+  the largest-load bus for storage and distributed solar; the matching to gas units in that decision is kept for the
+  heat rate. Each bus gets its baseline load's share of the pool's, which splits the capacity across the pool's NYISO
+  zones by their load and, within each zone, across its buses by the buses' load. Buses with no baseline load get
+  none. The decision names hydrogen and other new generation; storage and distributed solar get the same split,
+  although all 8,971 MW of distributed solar in the least-cost case is existing capacity. New nuclear stays one plant
+  per pool, at the bus given below, and wind and solar keep the rules above. Battery technologies stay separate units,
+  so each keeps its duration.
+- Each hydrogen technology in a pool is still matched to gas units, for the report and for
+  `--hydrogen-heat-rate plant`. A retrofit is matched to the gas units gas.py retires in the pool. New hydrogen, and
+  retrofits in a pool where no gas retires, are matched to gas units sampled from the existing fleet: first units of
+  the technology's type (combined cycle, or combustion turbines and jet engines) in the pool, then any gas units in
+  the pool, then units elsewhere in New York. New hydrogen is matched to sampled units in every pool, including pools
+  where gas retires; decision 2 of 2026-12-07 sampled only where no gas retires. Every hydrogen unit has a heat rate
+  of 6.08 MMBtu/MWh (decision of 2026-12-08), or, with `--hydrogen-heat-rate plant`, the capacity-weighted heat rate
+  of the matched units.
+- `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
+  bus, and hydrogen at the buses of its matched gas units, in proportion to their capacity, or split by zone load
+  where the units lie outside the pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat
+  rate of the matched units at its bus when they are in the pool, and of all the matched units otherwise.
 - Existing nuclear units are retired oldest first, by Gold Book in-service date, to GenX's existing nuclear in the
   pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.

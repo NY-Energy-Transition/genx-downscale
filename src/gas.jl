@@ -17,7 +17,7 @@ end
 """
     read_fleet(path=nothing; fuel_prices=nothing)
 
-The existing thermal fleet (default: the package's data/existing_thermal_fleet.csv), with zone and bus_id columns,
+The existing thermal fleet (default: the package's src/data/existing_thermal_fleet.csv), with zone and bus_id columns,
 unique names (a duplicated name gets _<PTID>), heat_rate = HeatRateLM_1, HeatRateLM_0 = 0, and COST_1 (\$/MWh) =
 HeatRateLM_1 x the mean weekly gas price of the unit's zone in `fuel_prices` (NaN for units on other fuels), or the
 heat rate without `fuel_prices`.
@@ -241,12 +241,12 @@ Based on acorn-julia `src/python/prepare_inputs.py` (`match_ng_capacity`, `split
 `scale` multiplies the GenX targets: 1 matches GenX's gas capacity, 0 retires every gas unit, and values in between
 keep about that fraction of it.
 
-In-service dates come from NYISO's 2026 Gold Book (data/goldbook_2026_in_service.csv, written by `goldbook`). A unit
+In-service dates come from NYISO's 2026 Gold Book (src/data/goldbook_2026_in_service.csv, written by `goldbook`). A unit
 is matched to the Gold Book by PTID. Where one PTID covers units with different dates, it takes the date of the Gold
 Book unit with the most similar name. Plants that the 2026 Gold Book lists under other PTIDs are matched through
-data/goldbook_ptid_aliases.csv. A unit whose PTID is in neither table gets no date and counts as the oldest. In the
+src/data/goldbook_ptid_aliases.csv. A unit whose PTID is in neither table gets no date and counts as the oldest. In the
 default fleet these are four gas units, all in nygrid2sienna's list of units unavailable in its 2040 cases (see
-data/README.md).
+src/data/README.md).
 
 Fuel cost (COST_1, \$/MWh) = HeatRateLM_1 x the mean of the zone's weekly gas prices in `fuel_prices`, using
 nygrid2sienna's mapping from zone to price column; without `fuel_prices`, COST_1 is the heat rate.
@@ -256,7 +256,7 @@ to 0, as nygrid2sienna does for its 2040 cases (38 of the 227 fitted no-load ter
 Writes `out` (thermal_config.csv in ACORN's columns, kept units only), <out stem>_matching.csv (per pool: existing,
 target and kept MW, units retired and duplicated, kept MW per zone) and <out stem>_retired.csv (the retired gas units
 with zone, bus, Pmax, heat rate, in-service date and cost). The default fleet is nygrid2sienna's
-Data/clcpa2040/config/thermal_config.csv (227 units); see data/README.md.
+Data/clcpa2040/config/thermal_config.csv (227 units); see src/data/README.md.
 
 ACORN's default thermal formulation (ThermalBasicDispatch) holds every unit at or above Pmin in every hour. With gas
 units in the fleet, set "thermal_formulation" in simulation.json to "dispatch_no_min" (continuous, 0 to Pmax) or

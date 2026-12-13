@@ -7,5 +7,5 @@ Source_PJM_67,NY_Z_A_to_PJM_Rest;NY_Z_C&E_to_PJM_Rest,0.221849,share 660 / 2975
 Source_PJM_75,NY_Z_A_to_PJM_Rest;NY_Z_C&E_to_PJM_Rest,0.672269,share 2000 / 2975; GenX has no G-I to PJM line
 Source_PJM_HVDC_Neptune_79,NY_Z_K_to_PJM_East,1,
 Source_HQ_D_48,HQ_to_NY_Z_D,1,
-Source_HQ_J_81,HQ_to_NY_Z_J,1,CHPE: 0 MW existing in Network.csv; GenX adds 1250 MW at zero cost (network_expansion.csv)
+Source_HQ_J_82,HQ_to_NY_Z_J,1,CHPE: 0 MW existing in Network.csv; GenX adds 1250 MW at zero cost (network_expansion.csv)
 Source_PJM_HTP_VFT_81,,0,no GenX line: capped at 0 (removes 1320 MW of static import capacity into J)

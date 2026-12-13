@@ -1,4 +1,4 @@
-"""Tests for genx_downscale.buses, cpa, siting and series on small synthetic cases."""
+"""Tests for genx_tools.buses, cpa, siting and series on small synthetic cases."""
 import shutil
 from pathlib import Path
 
@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from genx_downscale import buses as B
-from genx_downscale import cpa, series, siting
+from genx_tools import buses as B
+from genx_tools import cpa, series, siting
 
 DATA = Path(__file__).resolve().parent / "data"
 

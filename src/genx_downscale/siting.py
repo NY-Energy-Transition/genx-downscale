@@ -1,16 +1,17 @@
 """Place one GenX solution's New York capacity, other than gas (gas.py), at the buses of a sienna_ny run.
 
-Rules (2026-12-07 and 2026-12-08; docs/design.md separates Vivek Srikrishnan's decisions from the rules added while
-implementing them):
+Rules (2026-12-07, 2026-12-08 and 2026-12-13; docs/design.md separates Vivek Srikrishnan's decisions from the rules
+added while implementing them):
 
 - Every unit sits at a bus of the reference run (the sienna_ny run a new run starts from, such as test_run) and takes
   the bus's coordinates. The exception is new wind and solar placed from GenX's candidate project areas (CPAs): each
   such unit's coordinates, for the weather series, are the capacity-weighted centroid of its cluster's CPAs assigned
   to that bus.
-- Within a GenX pool, the split across NYISO zones matters more than the choice of bus, because the interface limits
-  between zones are the main binding constraints. Storage and distributed solar (distributed_generation and rooftop
-  PV) are split across the pool's zones in proportion to the zones' baseline load, and placed at each zone's bus with
-  the largest baseline load.
+- Storage, distributed solar (distributed_generation and rooftop PV) and hydrogen, retrofits included, are spread
+  over each pool's buses in proportion to their baseline load (split_by_bus_load). Buses with no baseline load get
+  none. With within_zone="anchor", the rules of 2026-12-08 apply instead: storage and distributed solar go to each
+  zone's bus with the largest baseline load (split_by_zone_load), and hydrogen goes to the buses of its matched gas
+  units (below).
 - New utility solar and onshore wind with CPA output: CPAs in other states are dropped, each cluster's CPAs in New
   York are scaled to sum to its EndCap (cpa.py), so the cluster's capacity stays in New York, and each CPA goes to
   the nearest bus of its pool by great-circle distance.
@@ -18,14 +19,16 @@ implementing them):
   same kind at each bus (wind_config.csv or solar_upv_config.csv), or evenly if the reference run has none of that
   kind in the pool: existing wind and solar, offshore wind (GenX's CPA table has no offshore clusters), clusters with
   no CPA in New York, and every new cluster when no CPA table is given.
-- Hydrogen: GenX's retrofits of gas plants go to the buses of the gas units that gas.py retires in the same pool, in
-  proportion to their retired capacity. New hydrogen, and retrofits in a pool where no gas retires, go to the buses
-  of gas units sampled at random (with a seed) from the existing fleet: units of the hydrogen technology's type
-  (combined cycle, or combustion turbines and jet engines) in the pool, else any gas units in the pool. If the pool
-  has no gas units, the capacity is split by zone load, as storage is. Every hydrogen unit has the heat rate
-  HYDROGEN_HEAT_RATE, unless heat_rate="plant" (build's --hydrogen-heat-rate plant). Then each unit takes the
-  capacity-weighted heat rate of the gas units at its bus, or, in a pool with no gas units, of the units sampled
-  elsewhere in New York.
+- Hydrogen: each GenX hydrogen technology in a pool is matched to gas units. A retrofit is matched to the gas units
+  that gas.py retires in the same pool. New hydrogen, and retrofits in a pool where no gas retires, are matched to gas
+  units sampled at random (with a seed) from the existing fleet: first units of the technology's type (combined
+  cycle, or combustion turbines and jet engines) in the pool, then any gas units in the pool, then units elsewhere in
+  New York (_sample_gas). By default the capacity is spread by bus load, as storage is, and the matched units appear
+  only in the report and, with heat_rate="plant", set the heat rate. With within_zone="anchor" the capacity goes to
+  the matched units' buses in proportion to their capacity, or, if the units lie outside the pool, is split by zone
+  load. Every hydrogen unit has the heat rate HYDROGEN_HEAT_RATE unless heat_rate="plant" (build's
+  --hydrogen-heat-rate plant). Then each unit takes the capacity-weighted heat rate of the matched units at its bus
+  when within_zone="anchor" and the units are in the pool, and of all the matched units otherwise.
 - Pumped hydro goes to the existing plants' buses (PUMPED_HYDRO_BUS); GenX pumped hydro in another pool is an error.
 - Existing nuclear: the existing units (data/existing_nuclear.csv) are retired oldest first, by Gold Book in-service
   date, until the retired capacity reaches the amount by which the pool's units exceed GenX's existing nuclear there,
@@ -80,27 +83,53 @@ def split_by_zone_load(pool, buses):
                              longitude=a.longitude.to_numpy(), share=share.to_numpy()))
 
 
+def split_by_bus_load(pool, buses):
+    """Shares of a pool's capacity per bus: each bus's baseline load over the pool's, which splits the capacity across
+    the pool's NYISO zones by their load and, within each zone, across its buses by the buses' load. Buses with no
+    baseline load get none; a pool with no load is split evenly over its buses."""
+    b = B.in_pool(buses, pool)
+    if b.load.sum() > 0:
+        b = b[b.load > 0]
+        share = (b.load / b.load.sum()).to_numpy()
+    else:
+        share = np.full(len(b), 1.0 / len(b))
+    return pd.DataFrame(dict(zone=b.zone.to_numpy(), bus_id=b.bus_id.to_numpy(), latitude=b.latitude.to_numpy(),
+                             longitude=b.longitude.to_numpy(), share=share))
+
+
+WITHIN_ZONE = ("load", "anchor")
+
+
+def split_new(pool, buses, within_zone="load"):
+    """split_by_bus_load (within_zone="load") or split_by_zone_load (within_zone="anchor")."""
+    if within_zone == "load":
+        return split_by_bus_load(pool, buses)
+    if within_zone == "anchor":
+        return split_by_zone_load(pool, buses)
+    raise ValueError(f"within_zone must be one of {WITHIN_ZONE}, not {within_zone!r}")
+
+
 def _bus_zone(buses):
     return buses.set_index("bus_id").zone
 
 
-def storage(capacity, buses):
-    """storage_config.csv: one unit per battery technology and NYISO zone, so that each keeps its duration."""
+def storage(capacity, buses, within_zone="load"):
+    """storage_config.csv: one unit per battery technology and bus, so that each keeps its duration."""
     rows = []
     for r in capacity[(capacity.cls == "battery") & (capacity.EndCap > MIN_MW)].itertuples():
-        for s in split_by_zone_load(r.genx_zone, buses).itertuples():
+        for s in split_new(r.genx_zone, buses, within_zone).itertuples():
             rows.append(dict(zone=s.zone, bus_id=s.bus_id, EndCap=r.EndCap * s.share,
                              EndEnergyCap=r.EndEnergyCap * s.share, latitude=s.latitude, longitude=s.longitude,
                              Name=f"{r.technology}_{s.bus_id}"))
     return pd.DataFrame(rows, columns=["zone", "bus_id", "EndCap", "EndEnergyCap", "latitude", "longitude", "Name"])
 
 
-def distributed_solar(capacity, buses):
-    """solar_dpv_config.csv: distributed_generation and rooftop PV together, one unit per NYISO zone."""
+def distributed_solar(capacity, buses, within_zone="load"):
+    """solar_dpv_config.csv: distributed_generation and rooftop PV together, one unit per bus."""
     tot = capacity[capacity.cls.isin(DISTRIBUTED)].groupby("genx_zone").EndCap.sum()
     rows = []
     for pool, mw in tot[tot > MIN_MW].items():
-        for s in split_by_zone_load(pool, buses).itertuples():
+        for s in split_new(pool, buses, within_zone).itertuples():
             rows.append(dict(Name=f"dpv_{s.bus_id}", bus_id=s.bus_id, zone=s.zone, latitude=s.latitude,
                              longitude=s.longitude, Pmax=mw * s.share))
     return pd.DataFrame(rows, columns=["Name", "bus_id", "zone", "latitude", "longitude", "Pmax"])
@@ -207,21 +236,24 @@ def _sample_gas(gas_fleet, pool, technology, mw, rng):
 
 
 def hydrogen(capacity, buses, gas_fleet, retired_gas, heat_rate=HYDROGEN_HEAT_RATE, fuel_price=HYDROGEN_FUEL_PRICE,
-             seed=0):
-    """hydrogen_config.csv: GenX's hydrogen, each technology in each pool at the buses of existing gas units.
+             seed=0, within_zone="load"):
+    """hydrogen_config.csv: GenX's hydrogen, one unit per bus, with each technology in each pool matched to gas units.
 
-    A retrofit technology (GenX's *_retrofitng*) in a pool where gas.py retires gas goes to the retired units. Any
-    other hydrogen, and retrofits in a pool where no gas retires, go to gas units sampled from gas_fleet
-    (_sample_gas, with numpy's default_rng(seed)). Capacity is split in proportion to the units' Pmax at each bus.
-    If the sampled units are outside the pool, the capacity is split by zone load, as storage is, and the units
-    supply only the heat rate, and only with heat_rate="plant".
+    A retrofit technology (GenX's *_retrofitng*) in a pool where gas.py retires gas is matched to the retired units.
+    Any other hydrogen, and retrofits in a pool where no gas retires, are matched to gas units sampled from gas_fleet
+    (_sample_gas, with numpy's default_rng(seed)). With within_zone="load" (the default) the capacity is spread over
+    the pool's buses by baseline load (split_by_bus_load). With within_zone="anchor" it goes to the matched units'
+    buses in proportion to their Pmax, or, if they lie outside the pool, is split by zone load at each zone's
+    largest-load bus (split_by_zone_load).
 
     heat_rate is a number in MMBtu/MWh given to every unit (default HYDROGEN_HEAT_RATE), or "plant" for the
-    capacity-weighted heat rate (HeatRateLM_1) of the gas units at each bus (of all the sampled units, where they lie
-    outside the pool). Pmin is 0, as in test_run. hydrogen_config.csv has no ramp
-    column; FULL_SIMULATION.jl sets the ramp to 10% of Pmax. Returns (units, report); report has one row per pool and
-    technology.
+    capacity-weighted heat rate (HeatRateLM_1) of the matched units: with within_zone="anchor" and matched units in
+    the pool, those at the unit's bus; otherwise, all of them. Pmin is 0, as in test_run. hydrogen_config.csv has no
+    ramp column; FULL_SIMULATION.jl sets the ramp to 10% of Pmax. Returns (units, report); report has one row per
+    pool and technology.
     """
+    if within_zone not in WITHIN_ZONE:
+        raise ValueError(f"within_zone must be one of {WITHIN_ZONE}, not {within_zone!r}")
     zone = _bus_zone(buses)
     unknown = sorted(set(gas_fleet.bus_id) - set(zone.index))
     if unknown:
@@ -232,16 +264,22 @@ def hydrogen(capacity, buses, gas_fleet, retired_gas, heat_rate=HYDROGEN_HEAT_RA
     for r in h.sort_values(["genx_zone", "technology"]).itertuples():
         retired = retired_gas[retired_gas.zone.map(pool_of) == r.genx_zone]
         if "retrofitng" in r.technology and len(retired):
-            plants, here, how = retired, True, "retired gas units"
+            plants, here, matched = retired, True, "retired gas units"
         else:
             plants, here = _sample_gas(gas_fleet, r.genx_zone, r.technology, r.EndCap, rng)
-            how = "sampled gas units" if here else "zone load; heat rate of sampled gas units elsewhere in NY"
+            matched = "sampled gas units" if here else "sampled gas units elsewhere in NY"
         plant_rate = float(np.average(plants.heat_rate, weights=plants.Pmax))
-        if here:
+        if within_zone == "load":
+            how = f"bus load; heat rate of {matched}"
+            sites = [(s.bus_id, s.zone, s.share, plant_rate)
+                     for s in split_by_bus_load(r.genx_zone, buses).itertuples()]
+        elif here:
+            how = matched
             g = plants.groupby("bus_id")
             sites = [(int(bus), zone[bus], u.Pmax.sum() / plants.Pmax.sum(),
                       float(np.average(u.heat_rate, weights=u.Pmax))) for bus, u in g]
         else:
+            how = f"zone load; heat rate of {matched}"
             sites = [(s.bus_id, s.zone, s.share, plant_rate)
                      for s in split_by_zone_load(r.genx_zone, buses).itertuples()]
         for bus, z, share, hr in sites:

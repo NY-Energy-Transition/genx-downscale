@@ -14,10 +14,11 @@ Writes to <out>/config/gen/:
   config file, class, GenX resource, pool, zone, bus, latitude and longitude for the weather series, and Pmax. The
   source column says how the unit was placed: cpa (from candidate project areas; cpas and max_km give the number of
   CPAs and the largest CPA-to-bus distance), reference (in proportion to the reference run's units), even (evenly
-  over the pool's buses), bus (at a zone's largest-load bus) or reference plant (a scaled hydro plant). The weather
-  repository reads this file;
+  over the pool's buses), bus load (in proportion to the buses' baseline load), bus (at a zone's largest-load bus,
+  with --within-zone anchor) or reference plant (a scaled hydro plant). The weather repository reads this file;
 - capacity_check.csv: GenX's capacity and the capacity written, per pool and group of classes;
-- nuclear_report.csv and hydrogen_report.csv: the nuclear units kept and the gas units hydrogen was placed at.
+- nuclear_report.csv and hydrogen_report.csv: the nuclear units kept and the gas units each hydrogen technology was
+  matched to.
 
 Wind and solar units get new names (<technology>_<bus>, dpv_<bus>) that the reference run's series files lack; until
 the weather repository writes their series, series.py copies the series of the nearest reference unit.
@@ -52,7 +53,7 @@ def _copy_reference(run, out):
 def build(genx, run, out, cpa_path=None, case_id=None, iteration=None, mga=None, gas_scale=1.0,
           gas_method="oldest_first", seed=0, fuel_prices=None, pre_retire=None, split_combined=False,
           hydrogen_heat_rate=siting.HYDROGEN_HEAT_RATE, hydrogen_fuel_price=siting.HYDROGEN_FUEL_PRICE,
-          nuclear_bus=None):
+          nuclear_bus=None, within_zone="load"):
     run, out = Path(run), Path(out)
     gen = out / "config" / "gen"
     gen.mkdir(parents=True, exist_ok=True)
@@ -71,10 +72,10 @@ def build(genx, run, out, cpa_path=None, case_id=None, iteration=None, mga=None,
 
     nuclear, nuclear_report = siting.nuclear(cap, buses, new_bus=nuclear_bus)
     hydrogen, hydrogen_report = siting.hydrogen(cap, buses, fleet, retired, hydrogen_heat_rate, hydrogen_fuel_price,
-                                                seed)
+                                                seed, within_zone)
     pumped = siting.pumped_hydro(cap, buses)
-    storage = siting.storage(cap, buses)
-    dpv = siting.distributed_solar(cap, buses)
+    storage = siting.storage(cap, buses, within_zone)
+    dpv = siting.distributed_solar(cap, buses, within_zone)
     hydro = siting.hydro(cap, pd.read_csv(ref / "hydro_config.csv"))
     cpas = None
     if cpa_path:
@@ -97,7 +98,8 @@ def build(genx, run, out, cpa_path=None, case_id=None, iteration=None, mga=None,
     zone_pool = lambda z: z.map(pool_of)     # noqa: E731
     sites = pd.concat([
         wind.assign(config="wind_config.csv"), upv.assign(config="solar_upv_config.csv"),
-        dpv.assign(config="solar_dpv_config.csv", cls="distributed_solar", pool=zone_pool(dpv.zone), source="bus"),
+        dpv.assign(config="solar_dpv_config.csv", cls="distributed_solar", pool=zone_pool(dpv.zone),
+                   source="bus load" if within_zone == "load" else "bus"),
         hydro.assign(config="hydro_config.csv", cls="hydro", pool=zone_pool(hydro.zone), source="reference plant"),
     ], ignore_index=True)
     sites = sites.reindex(columns=["Name", "config", "cls", "resource", "pool", "zone", "bus_id", "latitude",
@@ -153,16 +155,21 @@ def main(argv=None):
     ap.add_argument("--hydrogen-heat-rate", default=str(siting.HYDROGEN_HEAT_RATE),
                     help=f"hydrogen heat rate in MMBtu/MWh, the same for every unit (default "
                          f"{siting.HYDROGEN_HEAT_RATE}, test_run's), or \"plant\" for the capacity-weighted heat rate "
-                         "of the gas units at each unit's bus (or of units sampled elsewhere in NY, for a pool with no "
-                         "gas units)")
+                         "of the gas units each technology is matched to (with --within-zone anchor and matched units "
+                         "in the pool, of those at each unit's bus)")
     ap.add_argument("--hydrogen-fuel-price", type=float, default=siting.HYDROGEN_FUEL_PRICE,
                     help=f"hydrogen fuel price in $/MMBtu (default {siting.HYDROGEN_FUEL_PRICE}, test_run's)")
     ap.add_argument("--nuclear-bus", type=_pool_bus, action="append", default=[], metavar="POOL=BUS",
                     help="bus for a pool's new nuclear, e.g. G-I=73 (repeatable)")
+    ap.add_argument("--within-zone", choices=siting.WITHIN_ZONE, default="load",
+                    help="load (default): storage, distributed solar and hydrogen spread over each zone's buses by "
+                         "baseline load; anchor: storage and distributed solar at each zone's largest-load bus, and "
+                         "hydrogen at the buses of the gas units it is matched to (retired or sampled)")
     a = ap.parse_args(argv)
     rate = a.hydrogen_heat_rate if a.hydrogen_heat_rate == "plant" else float(a.hydrogen_heat_rate)
     build(a.genx, a.run, a.out, a.cpa, a.case_id, a.iteration, a.mga, a.gas_scale, a.gas_method, a.seed,
-          a.fuel_prices, a.pre_retire, a.split_combined, rate, a.hydrogen_fuel_price, dict(a.nuclear_bus))
+          a.fuel_prices, a.pre_retire, a.split_combined, rate, a.hydrogen_fuel_price, dict(a.nuclear_bus),
+          a.within_zone)
 
 
 if __name__ == "__main__":

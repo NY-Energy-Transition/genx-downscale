@@ -1,0 +1,6 @@
+pool,technology,hydrogen_mw,sited_at,plants,plant_mw,plant_heat_rate
+F,hydrogen_hframe_cc_retrofitngcc_moderate_0,140.30,bus load; heat rate of sampled gas units,Castleton Energy Center; EMPIRE_CC_2,405.00,7.17
+G-I,hydrogen_fframe_ct_moderate_0,200.40,bus load; heat rate of sampled gas units,Hillburn GT; Shoemaker GT,74.00,12.24
+J,hydrogen_hframe_cc_retrofitngcc_moderate_0,6000.50,bus load; heat rate of retired gas units,Arthur Kill Cogen; Arthur Kill GT 1; Arthur Kill ST 2; Arthur Kill ST 3; Astoria 2; Astoria GT 01; KIAC_JFK_GT1; Ravenswood 01,1177.70,9.10
+K,hydrogen_fframe_ct_retrofitngct_moderate_0,50.70,bus load; heat rate of retired gas units,Barrett 03; Barrett 04; Barrett 05; Barrett 06; Barrett 08; Barrett 09; Barrett 10; Barrett 11; Barrett 12; Barrett GT 01; Barrett GT 02; Barrett ST 01; Barrett ST 02; Bethpage; Brentwood; Flynn; Glenwood GT 04; Nassau Energy Corporation; Northport 1; Northport 2; Northport 3; Northport 4; Stony Brook   (BTM:NG),2749.20,10.01
+K,hydrogen_hframe_cc_moderate_0,300.60,bus load; heat rate of sampled gas units,Flynn; Caithness_CC_1,484.00,7.35

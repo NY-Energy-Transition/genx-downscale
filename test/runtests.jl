@@ -31,4 +31,6 @@ scratch() = mktempdir()
     include("test_siting.jl")
     include("test_series.jl")
     include("test_ties.jl")
+    include("test_cli.jl")
+    include("test_parity.jl")
 end

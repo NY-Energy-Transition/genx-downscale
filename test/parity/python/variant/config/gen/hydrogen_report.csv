@@ -1,0 +1,6 @@
+pool,technology,hydrogen_mw,sited_at,plants,plant_mw,plant_heat_rate
+F,hydrogen_hframe_cc_retrofitngcc_moderate_0,140.30,sampled gas units,Selkirk-I,143.00,7.63
+G-I,hydrogen_fframe_ct_moderate_0,200.40,sampled gas units,Hillburn GT; Shoemaker GT,74.00,12.24
+J,hydrogen_hframe_cc_retrofitngcc_moderate_0,6000.50,retired gas units,Arthur Kill ST 2; Astoria 2,502.00,9.29
+K,hydrogen_fframe_ct_retrofitngct_moderate_0,50.70,retired gas units,Barrett 03; Barrett 05; Barrett 06; Barrett 08; Barrett 09; Barrett 10; Barrett 11; Barrett 12; Barrett GT 01; Barrett GT 02; Barrett ST 02; Bethpage; Bethpage 3; Brentwood; Caithness_CC_1; Flynn; Freeport CT 1; Freeport CT 2; Glenwood GT 04; Glenwood GT 05; Nassau Energy Corporation; Northport 1; Northport 3; Northport 4; Pilgrim GT1; Pilgrim GT2; Pinelawn Power 1; Port Jefferson GT 02,2891.20,9.88
+K,hydrogen_hframe_cc_moderate_0,300.60,sampled gas units,Flynn; Bethpage; Nassau Energy Corporation; Bethpage 3,308.00,8.04

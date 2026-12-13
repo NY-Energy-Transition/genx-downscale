@@ -27,5 +27,7 @@ include("buses.jl")
 include("acorn.jl")
 include("goldbook.jl")
 include("gas.jl")
+include("siting.jl")
+include("build.jl")
 
 end

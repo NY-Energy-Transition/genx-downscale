@@ -28,4 +28,5 @@ scratch() = mktempdir()
     include("test_numerics.jl")
     include("test_genx.jl")
     include("test_gas.jl")
+    include("test_siting.jl")
 end

@@ -44,8 +44,8 @@ There is no journal article on the package yet.
 
 ## Data reference
 
-The package reads GenX results and an ACORN run; neither is in this repository. It includes six reference tables,
-in `src/genx_tools/data/`.
+The package reads GenX results and an ACORN run; neither is in this repository. It includes six reference tables, in
+`src/data/`.
 
 ### GenX results
 
@@ -77,7 +77,7 @@ on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 
 ### Data included in the package
 
-| File in `src/genx_tools/data/` | Contents | Source |
+| File in `src/data/` | Contents | Source |
 |---|---|---|
 | `existing_thermal_fleet.csv` | the 227 existing NY thermal units, with heat rates, ramps and buses of the reduced NYgrid network (used by `gas`) | `Data/clcpa2040/config/thermal_config.csv` of [NatLabRockies/nygrid2sienna](https://github.com/NatLabRockies/nygrid2sienna), commit cbf9ca0 (BSD 3-Clause) |
 | `retired_generators_2025.csv` | PTIDs that nygrid2sienna marks unavailable in its 2040 cases (optional input to `gas --pre-retire`) | the same |
@@ -86,8 +86,8 @@ on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
 
-`src/genx_tools/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright
-notice, and lists the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
+`src/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright notice, and lists
+the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
 
 ## Installation
 
@@ -185,7 +185,7 @@ To rebuild the Gold Book table from the PDF (here the 2026 edition):
 
 ```
 pdftotext -layout 2026-Gold-Book-Public.pdf goldbook.txt
-julia --project=. -m GenXTools goldbook goldbook.txt --out src/genx_tools/data/goldbook_2026_in_service.csv
+julia --project=. -m GenXTools goldbook goldbook.txt --out src/data/goldbook_2026_in_service.csv
 ```
 
 ## Parity with the Python version
@@ -267,5 +267,5 @@ The docstrings of the functions in the table give their method, inputs and outpu
 
 ## License
 
-The code is under the MIT license (`LICENSE`). Files in `src/genx_tools/data/` keep the licenses listed in
-that directory's README.
+The code is under the MIT license (`LICENSE`). Files in `src/data/` keep the licenses listed in that directory's
+README.

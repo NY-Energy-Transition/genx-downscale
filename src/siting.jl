@@ -30,12 +30,12 @@
 #   --hydrogen-heat-rate plant). Then each unit takes the capacity-weighted heat rate of the matched units at its bus
 #   when within_zone="anchor" and the units are in the pool, and of all the matched units otherwise.
 # - Pumped hydro goes to the existing plants' buses (PUMPED_HYDRO_BUS); GenX pumped hydro in another pool is an error.
-# - Existing nuclear: the existing units (data/existing_nuclear.csv) are retired oldest first, by Gold Book in-service
-#   date, until the retired capacity reaches the amount by which the pool's units exceed GenX's existing nuclear there,
-#   as gas.jl retires gas units. Where GenX has more existing nuclear than the units, none are added; capacity_check()
-#   reports the difference. New nuclear is one unit per pool, with Pmin = NEW_NUCLEAR_PMIN x Pmax, at a bus given by
-#   the caller, else at the bus of the pool's oldest kept nuclear unit, else at the pool's bus with the largest
-#   baseline load.
+# - Existing nuclear: the existing units (src/data/existing_nuclear.csv) are retired oldest first, by Gold Book
+#   in-service date, until the retired capacity reaches the amount by which the pool's units exceed GenX's existing
+#   nuclear there, as gas.jl retires gas units. Where GenX has more existing nuclear than the units, none are added;
+#   capacity_check() reports the difference. New nuclear is one unit per pool, with Pmin = NEW_NUCLEAR_PMIN x Pmax, at a
+#   bus given by the caller, else at the bus of the pool's oldest kept nuclear unit, else at the pool's bus with the
+#   largest baseline load.
 # - Hydro: the reference run's plants in each pool are scaled to GenX's hydro capacity there (conventional and small
 #   hydro together); GenX hydro in a pool with no reference plant is an error.
 # - Biomass and flexible demand are not written: ACORN models neither. Biomass is left out because it is small;
@@ -168,8 +168,8 @@ function hydro(capacity::AbstractDataFrame, reference_hydro::AbstractDataFrame)
     return ref[ref.Pmax .> MIN_MW, :]
 end
 
-"""The existing nuclear units (default: the package's data/existing_nuclear.csv), with in-service dates from the Gold
-Book table and the pool of each unit's zone."""
+"""The existing nuclear units (default: the package's src/data/existing_nuclear.csv), with in-service dates from the
+Gold Book table and the pool of each unit's zone."""
 function read_nuclear_fleet(path=nothing; goldbook=nothing)
     f = read_table(something(path, joinpath(DATA, "existing_nuclear.csv")); types=Dict("zone" => String))
     gb = read_table(something(goldbook, joinpath(DATA, "goldbook_2026_in_service.csv"));

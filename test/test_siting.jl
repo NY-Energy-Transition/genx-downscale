@@ -1,0 +1,199 @@
+# Buses, CPAs and siting rules on small synthetic cases (tests/test_siting.py of the Python package).
+
+"""Two pools: C&E (zones C and E) and K, with loads and coordinates."""
+make_buses() = DataFrame(bus_id=[1, 2, 3, 4, 5], name=["c1", "c2", "e1", "k1", "k2"], zone=["C", "C", "E", "K", "K"],
+                         pool=["C&E", "C&E", "C&E", "K", "K"], latitude=[43.0, 42.0, 44.0, 40.8, 40.9],
+                         longitude=[-76.0, -76.0, -75.0, -73.0, -72.5], load=[300.0, 100.0, 100.0, 50.0, 0.0])
+
+function capacity_table(rows...)
+    parts = [split(r[1], "_"; limit=4) for r in rows]
+    return DataFrame(resource=[String(r[1]) for r in rows], genx_zone=[String(p[3]) for p in parts],
+                     technology=[String(p[4]) for p in parts], cls=[String(r[2]) for r in rows],
+                     EndCap=[Float64(r[3]) for r in rows],
+                     EndEnergyCap=[Float64(length(r) > 3 ? r[4] : 0.0) for r in rows])
+end
+
+function nuclear_fleet()
+    f = DataFrame(Name=["Old", "Mid", "New"], bus_id=[1, 1, 2], PG=[100.0, 200.0, 300.0], Pmax=[100.0, 200.0, 300.0])
+    for c in G.NUCLEAR_COLUMNS
+        c in names(f) || (f[!, c] = fill(c == "zone" ? "C" : 0.0, 3))
+    end
+    f.in_service = Union{Missing, Date}[Date(1969), Date(1975), Date(1988)]
+    f.pool = fill("C&E", 3)
+    return f
+end
+
+gas_units() = DataFrame(Name=["cc1", "cc2", "st1", "ct1"], zone=["C", "E", "C", "K"],
+                        UnitType=["Combined Cycle", "Combined Cycle", "Steam Turbine", "Combustion Turbine"],
+                        bus_id=[1, 3, 2, 4], Pmax=[100.0, 100.0, 50.0, 40.0], heat_rate=[7.0, 8.0, 10.0, 12.0])
+
+function cpa_file()
+    rows = []
+    for (it, endcap) in [(0, 100.0), (1, 999.0)], (id, state, lat, lon, mw) in [(1, "New York", 43.0, -76.1, 30.0),
+                                                                              (2, "New York", 42.1, -76.0, 10.0),
+                                                                              (3, "Pennsylvania", 41.9, -76.0, 60.0)]
+        push!(rows, (iter=it, Resource="NY_Z_C&E_utilitypv_class1_moderate_1", EndCap=endcap, CPA_ID=id, state=state,
+                     latitude=lat, longitude=lon, cpa_mw=mw))
+    end
+    path = joinpath(scratch(), "cpa.csv")
+    CSV.write(path, DataFrame(rows))
+    return path
+end
+
+lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
+
+@testset "siting" begin
+    @testset "haversine: one degree of latitude" begin
+        @test isapprox(G.haversine_km(40.0, -75.0, 41.0, -75.0), 111.19; atol=0.01)
+    end
+
+    @testset "nearest uses latitude and longitude in order" begin
+        bus, km = G.nearest([42.1, 43.9], [-76.0, -75.1], make_buses())
+        @test bus == [2, 3]
+        @test isapprox(km[1], 11.1; atol=0.1)
+    end
+
+    @testset "spread by reference and evenly" begin
+        b = make_buses()[make_buses().pool .== "C&E", :]
+        @test G.by_reference(90.0, b, Dict(1 => 2.0, 3 => 1.0)) == ([1, 2, 3], [60.0, 0.0, 30.0])
+        @test G.by_reference(90.0, b, Dict{Int, Float64}()) == ([1, 2, 3], [30.0, 30.0, 30.0])
+    end
+
+    @testset "buses read from a run" begin
+        run = scratch()
+        mkpath(joinpath(run, "config", "grid"))
+        mkpath(joinpath(run, "config", "load"))
+        cp(joinpath(DATA, "bus_config.csv"), joinpath(run, "config", "grid", "bus_config.csv"))
+        CSV.write(joinpath(run, "config", "load", "load_baseline_config.csv"),
+                  DataFrame(zone=["J"], bus_id=[82], load_MW=[5.0], total_zonal=[5.0], participation_factor=[1.0],
+                            Name=["base_0"]))
+        b = G.read_buses(run)
+        @test issubset(Set(b.zone), Set(string.(collect("ABCDEFGHIJK"))))
+        @test lookup(b, :bus_id, :load, 82) == 5.0 && lookup(b, :bus_id, :load, 81) == 0.0
+        @test lookup(b, :bus_id, :pool, 38) == "C&E"
+    end
+
+    @testset "split by zone load places each zone at its largest-load bus" begin
+        s = G.split_by_zone_load("C&E", make_buses())
+        @test Dict(zip(s.zone, s.share)) == Dict("C" => 0.8, "E" => 0.2)
+        @test Dict(zip(s.zone, s.bus_id)) == Dict("C" => 1, "E" => 3)
+    end
+
+    @testset "split by bus load spreads each zone over its buses" begin
+        s = G.split_by_bus_load("C&E", make_buses())
+        @test s.bus_id == [1, 2, 3] && s.share ≈ [0.6, 0.2, 0.2]          # zones C 0.8, E 0.2; C split 3:1
+        k = G.split_by_bus_load("K", make_buses())
+        @test k.bus_id == [4] && k.share == [1.0]                          # bus 5 has no load
+        @test throws(() -> G.split_new("K", make_buses(), "largest"), ArgumentError, "within_zone")
+    end
+
+    @testset "storage keeps each technology and its duration" begin
+        cap = capacity_table(("NY_Z_C&E_battery_moderate_0", "battery", 100.0, 400.0),
+                             ("NY_Z_C&E_battery_8hour_moderate_0", "battery", 10.0, 80.0))
+        s = G.storage(cap, make_buses())
+        @test nrow(s) == 6 && sum(s.EndCap) ≈ 110.0
+        by_bus = combine(groupby(s, :bus_id; sort=true), :EndCap => sum => :mw)
+        @test by_bus.bus_id == [1, 2, 3] && by_bus.mw ≈ [66.0, 22.0, 22.0]
+        @test all(in([4.0, 8.0]), round.(s.EndEnergyCap ./ s.EndCap; digits=6))
+        @test allunique(s.Name)
+        s = G.storage(cap, make_buses(); within_zone="anchor")
+        @test nrow(s) == 4 && Set(s.bus_id) == Set([1, 3])
+    end
+
+    @testset "pumped hydro in a pool without a plant is an error" begin
+        cap = capacity_table(("NY_Z_K_pumped_hydro_1", "pumped_hydro", 10.0, 100.0))
+        @test throws(() -> G.pumped_hydro(cap, make_buses()), ArgumentError, "no pumped hydro plant")
+    end
+
+    @testset "nuclear retires oldest first and places new nuclear" begin
+        cap = capacity_table(("NY_Z_C&E_nuclear_1", "nuclear", 500.0),
+                             ("NY_Z_C&E_nuclear_nuclear_moderate_0", "nuclear", 1000.0),
+                             ("NY_Z_K_nuclear_nuclear_moderate_0", "nuclear", 50.0))
+        units, report = G.nuclear(cap, make_buses(); fleet=nuclear_fleet())
+        @test lookup(report, :pool, :retired, "C&E") == "Old"
+        new = units[startswith.(units.Name, "NewNuclear"), :]
+        @test Dict(zip(new.zone, new.bus_id)) == Dict("C" => 1, "K" => 4)    # existing nuclear bus; else largest load
+        @test new.Pmin == G.NEW_NUCLEAR_PMIN .* new.Pmax
+        units, _ = G.nuclear(cap, make_buses(); fleet=nuclear_fleet(), new_bus=Dict("K" => 5))
+        @test 5 in units.bus_id
+        @test throws(() -> G.nuclear(cap, make_buses(); fleet=nuclear_fleet(), new_bus=Dict("K" => 1)),
+                     ArgumentError, "not in pool")
+    end
+
+    @testset "hydrogen is spread by bus load" begin
+        cap = capacity_table(("NY_Z_C&E_hydrogen_hframe_cc_retrofitngcc_moderate_0", "hydrogen", 300.0))
+        retired = gas_units()[[2, 3], :]                                      # cc2 at bus 3, st1 at bus 2
+        u, report = G.hydrogen(cap, make_buses(), gas_units(), retired)
+        @test u.bus_id == [1, 2, 3] && u.pmax ≈ [180.0, 60.0, 60.0]
+        @test all(==(G.HYDROGEN_HEAT_RATE), u.hydrogen_heat_rate)
+        @test report.sited_at[1] == "bus load; heat rate of retired gas units"
+        u, _ = G.hydrogen(cap, make_buses(), gas_units(), retired; heat_rate="plant")
+        @test u.hydrogen_heat_rate ≈ fill((100 * 8.0 + 50 * 10.0) / 150, 3)
+    end
+
+    @testset "hydrogen retrofits go to retired gas units with anchor" begin
+        cap = capacity_table(("NY_Z_C&E_hydrogen_hframe_cc_retrofitngcc_moderate_0", "hydrogen", 300.0))
+        retired = gas_units()[[2, 3], :]
+        u, report = G.hydrogen(cap, make_buses(), gas_units(), retired; within_zone="anchor")
+        @test u.bus_id == [2, 3] && u.pmax ≈ [100.0, 200.0]
+        @test all(==(G.HYDROGEN_HEAT_RATE), u.hydrogen_heat_rate)
+        @test report.sited_at[1] == "retired gas units"
+        u, _ = G.hydrogen(cap, make_buses(), gas_units(), retired; heat_rate="plant", within_zone="anchor")
+        @test Dict(zip(u.bus_id, u.hydrogen_heat_rate)) == Dict(2 => 10.0, 3 => 8.0)
+    end
+
+    @testset "new hydrogen samples gas units of its type with anchor" begin
+        cap = capacity_table(("NY_Z_C&E_hydrogen_hframe_cc_moderate_0", "hydrogen", 150.0))
+        u, report = G.hydrogen(cap, make_buses(), gas_units(), gas_units()[1:0, :]; seed=1, within_zone="anchor")
+        @test Set(u.bus_id) == Set([1, 3])                                  # both CC units: 100 MW < 150 MW
+        @test sum(u.pmax) ≈ 150.0
+        @test report.sited_at[1] == "sampled gas units"
+        one = capacity_table(("NY_Z_C&E_hydrogen_hframe_cc_moderate_0", "hydrogen", 50.0))
+        u, report = G.hydrogen(one, make_buses(), gas_units(), gas_units()[1:0, :]; seed=1, within_zone="anchor")
+        @test nrow(u) == 1 && report.plants[1] in ("cc1", "cc2")
+    end
+
+    @testset "hydro is scaled per pool" begin
+        ref = DataFrame(plant=["p", "q"], latitude=0.0, longitude=0.0, zone=["C", "E"], bus_id=[1.0, 3.0],
+                        Name=["h0", "h1"], Pmax=[30.0, 10.0], is_small=[false, true])
+        cap = capacity_table(("NY_Z_C&E_conventional_hydroelectric_1", "hydro", 60.0),
+                             ("NY_Z_C&E_small_hydroelectric_1", "hydro", 20.0))
+        h = G.hydro(cap, ref)
+        @test Dict(zip(h.Name, h.Pmax)) == Dict("h0" => 60.0, "h1" => 20.0)
+        @test throws(() -> G.hydro(capacity_table(("NY_Z_K_small_hydroelectric_1", "hydro", 5.0)), ref),
+                     ArgumentError, "no hydro plant")
+    end
+
+    @testset "CPAs: the matching iter, other states dropped, rescaled" begin
+        cap = capacity_table(("NY_Z_C&E_utilitypv_class1_moderate_1", "solar_new", 100.0))
+        c, it, dropped = G.read_cpas(cpa_file(), cap)
+        @test it == 0 && nrow(dropped) == 0
+        @test c.CPA_ID == [1, 2] && c.mw ≈ [75.0, 25.0]
+    end
+
+    @testset "wind and solar from CPAs and from the reference run" begin
+        cap = capacity_table(("NY_Z_C&E_utilitypv_class1_moderate_1", "solar_new", 100.0),
+                             ("NY_Z_C&E_solar_photovoltaic_1", "solar_existing", 40.0),
+                             ("NY_Z_K_solar_photovoltaic_1", "solar_existing", 10.0))
+        c, _, _ = G.read_cpas(cpa_file(), cap)
+        ref = DataFrame(Name=["r1"], bus_id=[3], zone=["E"], latitude=44.0, longitude=-75.0, Pmax=[5.0])
+        u = G.wind_solar(cap, make_buses(), G.SOLAR, ref, c)
+        @test lookup(u, :Name, :Pmax, "utilitypv_class1_moderate_1_1") ≈ 75.0
+        @test lookup(u, :Name, :Pmax, "utilitypv_class1_moderate_1_2") ≈ 25.0
+        @test lookup(u, :Name, :source, "utilitypv_class1_moderate_1_1") == "cpa"
+        @test lookup(u, :Name, :Pmax, "solar_photovoltaic_1_3") ≈ 40.0       # all at the reference run's bus
+        @test lookup(u, :Name, :source, "solar_photovoltaic_1_3") == "reference"
+        k = u[u.pool .== "K", :]
+        @test Set(k.bus_id) == Set([4, 5]) && all(==("even"), k.source) && sum(k.Pmax) ≈ 10.0
+    end
+
+    @testset "the capacity check groups classes and flags unmodeled ones" begin
+        cap = capacity_table(("NY_Z_K_distributed_generation_1", "distributed_generation", 10.0),
+                             ("NY_Z_K_respv_class1_moderate_0", "rooftop_pv", 5.0),
+                             ("NY_Z_K_biomass_1", "biomass", 3.0))
+        written = DataFrame(pool=["K"], group=["distributed_solar"], mw=[15.0])
+        c = G.capacity_check(cap, written)
+        @test lookup(c, :group, :difference_mw, "distributed_solar") == 0.0
+        @test lookup(c, :group, :note, "biomass") == "not modeled in sienna_ny"
+    end
+end

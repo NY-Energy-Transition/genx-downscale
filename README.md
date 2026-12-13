@@ -1,8 +1,9 @@
 # genx-tools
 
-Tools that turn a GenX capacity-expansion solution for New York into the inputs of an
-[ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run. Until 2026-12-13 the repository was
-named genx-downscale, and the package `genx_downscale`.
+Tools, in the Julia package GenXTools, that turn a GenX capacity-expansion solution for New York into the inputs of an
+[ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run. Until 2026-12-13 they were the Python
+package `genx_downscale` (renamed `genx_tools` that day), in a repository named genx-downscale. Commit 92ee7df has the
+last Python version; on the cases in Parity with the Python version, the Julia version writes the same files.
 
 ## Purpose
 
@@ -52,8 +53,8 @@ in `src/genx_tools/data/`.
 
 - a GenX case directory, whose `results/capacity.csv` holds one solution (e.g. the least-cost run), or
 - an MGA study's combined table (`MGA_Combined_Results/combined_capacity_multIter_p3.csv`, or one of acorn-julia's
-  `Combined_Capacity_*.xlsx` workbooks), with the solution chosen by `--case-id`, or by `--iter` and `--mga`
-  (`Min`, `Max`, or `Results` for the least-cost run at `--iter 0`).
+  `Combined_Capacity_*.xlsx` workbooks, which need XLSX.jl; see Dependencies), with the solution chosen by
+  `--case-id`, or by `--iter` and `--mga` (`Min`, `Max`, or `Results` for the least-cost run at `--iter 0`).
 
 `build --cpa` takes GenX's CPA downscaling table (`MGA_Combined_Results/CPA_downscaled_capacity_<p>.csv`, or
 acorn-julia's `Selected_CPA_*.csv`). The table holds several solutions under an undocumented `iter` column; `build`
@@ -92,64 +93,70 @@ notice, and lists the four gas units in `existing_thermal_fleet.csv` that have n
 
 ### Dependencies
 
-The package needs Python 3.12 or later. It also needs numpy and pandas, with lower bounds that both acorn-julia's
-and ACORN.jl's environments meet (tested on pandas 2.2.3 and 3.1.2). Reading acorn-julia's `.xlsx` workbooks also
-needs openpyxl, in the `xlsx` extra. The tests use pytest. The versions below are those in `uv.lock`:
+The package needs Julia 1.12 or later. The versions below are those in `Manifest.toml`, except XLSX.jl, which is not
+in it; 0.13.5 is the version tested.
 
 | Package | Version | Repository Link | DOI |
 |---|---|---|---|
-| numpy | 2.5.5 | https://github.com/numpy/numpy | -- |
-| pandas | 3.1.2 | https://github.com/pandas-dev/pandas | https://doi.org/10.5281/zenodo.24692789 |
-| openpyxl (`xlsx` extra) | 3.1.5 | https://foss.heptapod.net/openpyxl/openpyxl | -- |
-| pytest (`dev` group) | 9.2.0 | https://github.com/pytest-dev/pytest | -- |
+| ArgParse.jl | 1.2.0 | [carlobaldassi/ArgParse.jl](https://github.com/carlobaldassi/ArgParse.jl) | -- |
+| CSV.jl | 1.3.0 | [JuliaData/CSV.jl](https://github.com/JuliaData/CSV.jl) | -- |
+| DataFrames.jl | 1.8.3 | [JuliaData/DataFrames.jl](https://github.com/JuliaData/DataFrames.jl) | [10.18637/jss.v107.i04](https://doi.org/10.18637/jss.v107.i04) |
+| JSON.jl | 1.13.4 | [JuliaIO/JSON.jl](https://github.com/JuliaIO/JSON.jl) | -- |
+| XLSX.jl (optional) | 0.13.5 | [JuliaData/XLSX.jl](https://github.com/JuliaData/XLSX.jl) | -- |
+
+ArgParse.jl reads the command line, CSV.jl and DataFrames.jl read and write the tables, and JSON.jl reads a run's
+`simulation.json`; the package also uses Julia's standard libraries Dates and Printf. XLSX.jl reads acorn-julia's
+`.xlsx` workbooks. It is a weak dependency, so `Pkg.instantiate()` does not install it. The first time the package reads
+a workbook, it loads XLSX.jl and its extension (`ext/GenXToolsXLSXExt.jl`) from any environment on Julia's load path,
+such as the default one, where `julia -e 'using Pkg; Pkg.add("XLSX")'` installs it. If no environment has XLSX.jl,
+reading a workbook stops with an error that gives that command. The tests use XLSX.jl and Julia's standard libraries SHA
+and Test, which `Pkg.test()` installs.
 
 `goldbook` reads the Gold Book as `pdftotext -layout` writes it, so rebuilding `goldbook_2026_in_service.csv` also
 needs `pdftotext`, which comes with Poppler.
 
 ### Instructions
 
-There is no release yet, so install from the repository with [uv](https://github.com/astral-sh/uv). To use the
-package on its own:
+There is no release yet, so install from the repository. To use the package on its own, install the packages locked
+in `Manifest.toml` and run the tests:
 
 ```
 git clone https://github.com/NY-Energy-Transition/genx-tools.git
 cd genx-tools
-uv sync
-uv run pytest
+julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
 ```
-
-To read acorn-julia's `.xlsx` workbooks, run `uv sync --extra xlsx` instead of `uv sync`.
 
 As a submodule of another project, from that project's root:
 
 ```
 git submodule add https://github.com/NY-Energy-Transition/genx-tools.git genx-tools
-uv add --editable --no-workspace ./genx-tools
+julia --project=genx-tools -e 'using Pkg; Pkg.instantiate()'
 ```
 
-(`--no-workspace` stops uv from making the submodule a workspace member, since it sits inside the other project.) To
-read acorn-julia's `.xlsx` workbooks, install the `xlsx` extra (`uv add --editable "./genx-tools[xlsx]"`).
+The commands then run as `julia --project=genx-tools -m GenXTools <command>`. To call the package's functions from
+the other project's own Julia environment, add it there with
+`julia --project=. -e 'using Pkg; Pkg.develop(path="genx-tools")'` and load it with `using GenXTools`.
 
-vsrikrish/ny-energy-transition includes the package this way.
+vsrikrish/ny-energy-transition includes the repository as a submodule.
 
 ## Getting Started
 
-These commands build a new run from a GenX solution, starting from ACORN's `test_run`. `<sienna_ny>` is the path
-to an ACORN.jl checkout, `<run>` the new run's name and `<study>` an MGA study directory. Run them in the environment
-where the package is installed (with `uv run` in front, or with its `.venv` activated).
+These commands build a new run from a GenX solution, starting from ACORN's `test_run`. `<ACORN.jl>` is the path to an
+ACORN.jl checkout, `<run>` the new run's name and `<study>` an MGA study directory. Run them from this repository's
+root, or give `--project` the path to it.
 
 ```
-python -m genx_tools.build --genx <GenX case dir> \
+julia --project=. -m GenXTools build --genx <GenX case dir> \
     --cpa <study>/MGA_Combined_Results/CPA_downscaled_capacity_p3.csv \
-    --run <sienna_ny>/runs/test_run --out <sienna_ny>/runs/<run> \
-    --fuel-prices <sienna_ny>/time_series/fuelPriceWeekly_2023.csv
+    --run <ACORN.jl>/runs/test_run --out <ACORN.jl>/runs/<run> \
+    --fuel-prices <ACORN.jl>/time_series/fuelPriceWeekly_2023.csv
 
-python -m genx_tools.series --run <sienna_ny>/runs/<run> --reference <sienna_ny>/runs/test_run \
-    --timeseries <sienna_ny>/time_series/historical --year 1983 --out-dir <sienna_ny>/runs/<run>/time_series
+julia --project=. -m GenXTools series --run <ACORN.jl>/runs/<run> --reference <ACORN.jl>/runs/test_run \
+    --timeseries <ACORN.jl>/time_series/historical --year 1983 --out-dir <ACORN.jl>/runs/<run>/time_series
 
-python -m genx_tools.ties --genx <GenX case dir> --run <sienna_ny>/runs/<run> \
-    --timeseries <sienna_ny>/runs/<run>/time_series --year 1983 --norm-peak 31500 \
-    --out-dir <sienna_ny>/runs/<run>/time_series
+julia --project=. -m GenXTools ties --genx <GenX case dir> --run <ACORN.jl>/runs/<run> \
+    --timeseries <ACORN.jl>/runs/<run>/time_series --year 1983 --norm-peak 31500 \
+    --out-dir <ACORN.jl>/runs/<run>/time_series
 ```
 
 `build` copies the reference run's `simulation.json` into the new run if it has none. Set three keys in it before
@@ -160,52 +167,103 @@ running:
   default, `"basic_dispatch"`, holds every thermal unit at or above Pmin in every hour, so every gas unit the GenX
   solution keeps would run in every hour.
 
-The `tie_limits` and `thermal_formulation` keys are in the `derating-genx-ties` branch of the
-[NY-Energy-Transition/ACORN.jl](https://github.com/NY-Energy-Transition/ACORN.jl) fork.
+The `tie_limits` and `thermal_formulation` keys are in the `derating-genx-ties` branch of
+[NY-Energy-Transition/ACORN.jl](https://github.com/NY-Energy-Transition/ACORN.jl).
 
-Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<sienna_ny>/runs/<run>/time_series` in ACORN.jl's `config.env` and
-run `./run_simulation.sh` (`config.env` sets both, so values given on the command line are overwritten).
+Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<ACORN.jl>/runs/<run>/time_series` in ACORN.jl's `config.env` and run
+`./run_simulation.sh` (`config.env` sets both, so values given on the command line are overwritten).
 
 GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` caps ACORN's `PJM_HTP_VFT` Source
 at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
 
 To replace only a run's gas fleet, run `gas` on its own; it writes `thermal_config.csv` and its two reports. Each
-command's `--help` (`build`, `gas`, `series`, `ties`, `goldbook`) gives its method and outputs.
+command's `--help` (`build`, `gas`, `series`, `ties`, `goldbook`) lists its options and names the function whose
+docstring gives the method and outputs.
 
 To rebuild the Gold Book table from the PDF (here the 2026 edition):
 
 ```
 pdftotext -layout 2026-Gold-Book-Public.pdf goldbook.txt
-python -m genx_tools.goldbook goldbook.txt --out src/genx_tools/data/goldbook_2026_in_service.csv
+julia --project=. -m GenXTools goldbook goldbook.txt --out src/genx_tools/data/goldbook_2026_in_service.csv
 ```
+
+## Parity with the Python version
+
+The Julia version was checked against the last Python version (`src/genx_tools/` at commit 92ee7df, with numpy 2.5.5
+and pandas 3.1.2) on macOS on Apple silicon. On the cases below it writes the same bytes, not just numbers within a
+tolerance, because it repeats the Python version's random draws, sums, trigonometric functions and number formats:
+- random draws (gas retirement with `build --gas-method random` or `gas --method random`, duplicated gas units and the
+  gas units sampled for hydrogen) are numpy's `default_rng(seed)` draws: `src/nprandom.jl` implements numpy's PCG64
+  generator, its SeedSequence seeding and the `permutation` and `integers` methods, so with the same seed the Julia
+  version picks the units the Python version picked;
+- sums are taken in the order numpy and pandas take them: a column's sum is pairwise, a row's sum adds the columns in
+  order, and a sum by group is its first value plus the pairwise sum of the rest when the rows are sorted by group and
+  hold no NaN, and a Kahan sum otherwise, as pandas 3.1.2 chooses;
+- great-circle distances call the C library's `sin`, `cos` and `asin`, as numpy does on macOS; for arguments in the
+  range of the genx_lc build's distance computations, Julia's own `sin` and `cos` differ from them in the last bit for
+  3 to 4% of arguments, and `asin` for 0.8%;
+- tables are written as pandas' `to_csv` writes them, with floats in Python's shortest-repr notation or in the
+  fixed-decimal formats (`%.1f`, `%.2f`, `%.4f`) the Python version gave some files.
+
+Two sets of checks back this up:
+- `Pkg.test()` runs seven cases, in eleven commands, on a small synthetic GenX case and reference run
+  (`test/parity/fixture.jl` and `cases.txt`), including random retirement, split combined zones, anchor siting, plant
+  heat rates and fixed tie caps. They write 69 files and 10 links. Each file has the SHA-256 of the Python version's
+  file and each link the same target (`test/parity/python/manifest.txt`, written by `test/parity/record_python.sh`,
+  which also copies the outputs under 64 kB into `test/parity/python/`, to show what differs when a test fails).
+- `test/parity/genx_lc.sh` builds the genx_lc run (the least-cost Current Policy solution with its CPA table, weather
+  year 1983) as ny-energy-transition's `workflow/build_run.sh` does, and `test/parity/compare.jl` compares it file by
+  file with a Python build. All 37 files and links are identical: the 15 files of `config/gen/`, 6 of `config/grid/` and
+  4 of `config/load/`, `simulation.json`, the wind, solar, tie-limit, tie-limit summary, day-map and borrowed-series
+  files in `time_series/`, and the run's five links to hydro and load series (two in ACORN.jl, three from
+  ny-load-model). `genx_lc.sh` takes, in order, an ACORN.jl checkout, ny-energy-transition's
+  `runs/genx_lc/simulation.json`, the GenX case directory, the CPA table, ny-load-model's series directory, the Python
+  build and the directory to write:
+
+```
+test/parity/genx_lc.sh <ACORN.jl checkout> <genx_lc simulation.json> <GenX case dir> <CPA table> \
+    <load series dir> <python run> <out>
+```
+
+On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
+so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by
+group follow pandas 3.1.2, so a Python build with another pandas version can differ from the recorded outputs in the
+last digits.
 
 ## Contribution Guidelines
 
 Please report bugs in the repository's
 [GitHub issues](https://github.com/NY-Energy-Transition/genx-tools/issues), and propose changes as pull requests.
-`uv run pytest` runs the tests in `tests/`.
+`julia --project=. -e 'using Pkg; Pkg.test()'` runs the tests in `test/`. The parity tests fail when a change alters any
+output of the parity cases; such a change departs from the Python version, and the pull request should say why. The
+recorded outputs come from macOS on Apple silicon, so on another platform a parity test can also fail because of the C
+library's trigonometric functions.
 
 ## API Reference
 
-There is no documentation site. The modules are in `src/genx_tools/`:
+There is no documentation site. The code is in `src/`:
 
-| Module | Writes |
-|---|---|
-| `build` | a run's `config/gen/`: every generator and storage file, `sites.csv` and `capacity_check.csv` |
-| `gas` | `config/gen/thermal_config.csv`, with a matching report and a list of retired units |
-| `siting` | (rules) nuclear, hydrogen, pumped hydro, storage, wind, utility and distributed solar, hydro |
-| `cpa` | (reader) CPAs in New York for one GenX solution, scaled to each cluster's capacity |
-| `buses` | (reader) a run's NY buses with baseline load; nearest bus and proportional splits |
-| `series` | stand-in `wind_<year>.csv` and `solar_<year>.csv` for a new run, copied from the nearest reference units |
-| `ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
-| `genx` | (reader) one table of NY resources with class and capacity |
-| `zones` | (constants) GenX zones and the NYISO zones each covers |
-| `goldbook` | `data/goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |
-| `sienna` | (reader) Sources and net load of an ACORN run |
+| File | Main functions | Writes |
+|---|---|---|
+| `build.jl` | `build_run` | a run's `config/gen/`: every generator and storage file, `sites.csv` and `capacity_check.csv` |
+| `gas.jl` | `build_gas`, `match_gas` | `config/gen/thermal_config.csv`, with a matching report and a list of retired units |
+| `siting.jl` | `nuclear`, `hydrogen`, `storage`, `wind_solar`, ... | (rules) nuclear, hydrogen, pumped hydro, storage, wind, utility and distributed solar, hydro |
+| `cpa.jl` | `read_cpas` | (reader) CPAs in New York for one GenX solution, scaled to each cluster's capacity |
+| `buses.jl` | `read_buses`, `nearest` | (reader) a run's NY buses with baseline load; nearest bus and proportional splits |
+| `series.jl` | `borrow_series` | stand-in `wind_<year>.csv` and `solar_<year>.csv` for a new run, copied from the nearest reference units |
+| `ties.jl` | `build_ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
+| `genx.jl` | `read_capacity` | (reader) one table of NY resources with class and capacity |
+| `zones.jl` | | (constants) GenX zones and the NYISO zones each covers |
+| `goldbook.jl` | `write_goldbook` | `goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |
+| `acorn.jl` | `sources`, `net_load` | (reader) Sources and net load of an ACORN run |
+| `tables.jl` | `read_table`, `write_table` | (helpers) CSV files read and written as pandas reads and writes them, and numpy's and pandas' sums |
+| `nprandom.jl` | `NPRandom.default_rng` | (helpers) numpy's random draws |
+| `cli.jl` | `run_command` | (command line) the five commands |
 
-Each module's docstring gives its method, inputs and outputs; `--help` on a command prints its docstring with the
-options. The siting rules are in `siting.py`'s docstring; `docs/design.md` records how they were chosen.
+The docstrings of the functions in the table give their method, inputs and outputs (in the Julia REPL,
+`using GenXTools` and then `?GenXTools.build_run`). The siting rules are in the header comment of `siting.jl`;
+`docs/design.md` records how they were chosen.
 
 ## License
 

@@ -3,9 +3,10 @@
 Written on 2026-12-07, before `buses`, `cpa`, `siting`, `build` and `series` existed. For each kind of resource it gives
 what acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what ACORN.jl's
 `test_run` contains, and the rule first proposed. Some of those proposals were replaced (storage and offshore wind,
-for instance). The last five sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, and the
-rules added while implementing them; `siting.py`'s docstring states the rules as implemented. ACORN.jl was named
-sienna_ny until 2026-12-13; the dated decisions below use that name.
+for instance). The last six sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, the rules
+added while implementing them, and the port to Julia; the header comment of `src/siting.jl` states the rules as
+implemented. Until 2026-12-13 ACORN.jl was named sienna_ny and the package was in Python. The sections written before
+the port keep the old names: sienna_ny for ACORN.jl, and `siting.py` and `gas.py` for `src/siting.jl` and `src/gas.jl`.
 
 Terms used below:
 - A pool is named by its GenX zone and covers that zone's NYISO load zones: C&E covers C and E, G-I covers G, H and I,
@@ -204,3 +205,23 @@ GenX left unchanged (StartCap = EndCap).
   pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.
 
+## Port to Julia (2026-12-13)
+
+Vivek Srikrishnan decided on 2026-12-13 to build every tool in Julia, so the Python package `genx_tools` became
+the Julia package GenXTools. The port had to write the same files as the Python version, byte for byte, for the
+genx_lc run and for the synthetic parity cases in `test/parity/` (README, "Parity with the Python version"); the checks
+ran on macOS on Apple silicon. Matching bytes rather than values within a tolerance needed these choices:
+- Random draws reproduce numpy's `default_rng(seed)` (`src/nprandom.jl`), not Julia's generators, so that with a given
+  seed the Julia version retires, duplicates and samples the gas units the Python version did, and runs built before the
+  port can be rebuilt.
+- Sums follow numpy's pairwise order and pandas' order for sums by group: pandas 3.1.2 adds a group's first value to the
+  pairwise sum of the rest when the rows are sorted by group and hold no NaN, and uses Kahan summation otherwise. The
+  order can change the last bit, and the last bit can change a rounded figure in a written file. Other pandas versions
+  may choose the algorithm differently, so a Python build with another pandas version can differ from these files in the
+  last digits.
+- Great-circle distances call the C library's `sin`, `cos` and `asin`, whose results numpy's match on macOS. There, for
+  arguments in the range of the genx_lc distance computations, Julia's own `sin` and `cos` differ from them in the last
+  bit for 3 to 4% of arguments, and `asin` for 0.8%.
+- Floats are written in Python's shortest-repr notation (`1e-05`, `1e+16`), or with the fixed decimals (`%.1f`, `%.2f`,
+  `%.4f`) that the Python version gave some files.
+- `capacity_check.csv` keeps the note "not modeled in sienna_ny", as the Python version wrote it.

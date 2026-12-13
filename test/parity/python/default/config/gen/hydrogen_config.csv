@@ -1,0 +1,16 @@
+bus_id,name,pmax,zone,type,pmin,hydrogen_heat_rate,hydrogen_fuel_price
+37,Hydrogen_F_37,32.71566258840535,F,hydrogen,0.0,6.08,29.26
+39,Hydrogen_G_39,35.20721442885772,G,hydrogen,0.0,6.08,29.26
+40,Hydrogen_F_40,35.07681069640184,F,hydrogen,0.0,6.08,29.26
+41,Hydrogen_F_41,35.85903154199577,F,hydrogen,0.0,6.08,29.26
+42,Hydrogen_F_42,36.64849517319705,F,hydrogen,0.0,6.08,29.26
+73,Hydrogen_G_73,25.50924070362948,G,hydrogen,0.0,6.08,29.26
+74,Hydrogen_H_74,26.319884212870182,H,hydrogen,0.0,6.08,29.26
+75,Hydrogen_G_75,27.13052772211089,G,hydrogen,0.0,6.08,29.26
+76,Hydrogen_G_76,27.933734134936543,G,hydrogen,0.0,6.08,29.26
+77,Hydrogen_G_77,28.74437764417724,G,hydrogen,0.0,6.079999999999999,29.26
+78,Hydrogen_I_78,29.55502115341795,I,hydrogen,0.0,6.08,29.26
+79,Hydrogen_K_79,173.35725163161712,K,hydrogen,0.0,6.080000000000001,29.26
+80,Hydrogen_K_80,177.9427483683829,K,hydrogen,0.0,6.08,29.26
+81,Hydrogen_J_81,2962.699506257894,J,hydrogen,0.0,6.08,29.26
+82,Hydrogen_J_82,3037.8004937421056,J,hydrogen,0.0,6.08,29.26

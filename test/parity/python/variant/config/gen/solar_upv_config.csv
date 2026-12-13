@@ -1,0 +1,14 @@
+Name,bus_id,zone,latitude,longitude,Pmax
+solar_photovoltaic_1_54,54,A,43.125,-78.352,4.1
+solar_photovoltaic_1_63,63,C,42.42,-77.824,43.2
+solar_photovoltaic_1_79,79,K,40.379,-73.264,86.3
+utilitypv_class1_moderate_1_m_primefarmland_0_54,54,A,43.125,-78.352,245.4
+utilitypv_class1_moderate_2_m_primefarmland_1_53,53,B,42.889,-77.777,1662.5
+utilitypv_class1_moderate_1_m_primefarmland_0_42,42,F,42.702,-73.628,6407.6
+utilitypv_class1_moderate_3_m_primefarmland_1_39,39,G,42.042,-74.001,60.1
+utilitypv_class1_moderate_3_m_primefarmland_1_73,73,G,41.58,-73.641,60.1
+utilitypv_class1_moderate_3_m_primefarmland_1_74,74,H,41.304,-73.769,60.1
+utilitypv_class1_moderate_3_m_primefarmland_1_75,75,G,41.078,-74.861,60.1
+utilitypv_class1_moderate_3_m_primefarmland_1_76,76,G,41.174,-74.311,60.1
+utilitypv_class1_moderate_3_m_primefarmland_1_77,77,G,41.36,-74.12,60.1
+utilitypv_class1_moderate_3_m_primefarmland_1_78,78,I,40.997506,-73.787727,60.1

@@ -148,7 +148,7 @@ day whose normalized New
 York net-load profile is closest among those within +-45 calendar days (`window`), and gives each Source GenX's flow
 on its mapped lines in that hour:
     import cap = min(static import, max(f, 0)),  export cap = min(static export, max(-f, 0)),
-where f is the mapped GenX flow into New York (MW). The map is data/genx_tie_map.csv (one row per Source: GenX lines
+where f is the mapped GenX flow into New York (MW). The map is src/data/genx_tie_map.csv (one row per Source: GenX lines
 whose flows are summed, and this Source's share of the sum). `fixed` (a Dict Source => MW) gives a Source one cap in
 every hour instead, for sensitivity runs (GenX has no line for PJM_HTP_VFT, so its cap is otherwise 0).
 

@@ -137,6 +137,14 @@ polygons could be an optional extra.
 4. Flexible demand (1,219 MW in the least-cost case) needs a plan; see the proposal below. Later the same day: it
    will be a virtual battery (item 3 below), built on a later fork of sienna_ny, not this one.
 
+## Decision (Vivek Srikrishnan, 2026-12-13)
+
+1. Hydrogen, or other new generation that GenX places only by zone, is distributed within a zone in proportion to
+   load. GenX says only which zone the capacity is in; putting it all at one bus, or at the buses of today's gas
+   plants, can strand it behind a line limit inside the zone. In test_run, for example, all 6,855 MW of zone J's
+   hydrogen sits at bus 81, which has no line to bus 82, where half of the zone's load is. This replaces decision 2 of
+   2026-12-07 and the largest-load bus of the rules below; `--within-zone anchor` keeps those rules.
+
 ## Flexible demand (proposal; virtual battery chosen, for a later fork)
 
 In the least-cost case, New York's flexible demand is 1,200 MW of light-duty EV charging (`trans_light_duty_1`) and
@@ -172,15 +180,22 @@ GenX left unchanged (StartCap = EndCap).
   solar, and offshore wind (GenX's CPA table has no offshore clusters) are spread in proportion to the reference
   run's capacity of that kind in the pool, or evenly where it has none. Offshore wind therefore sits at onshore bus
   coordinates, and a weather-based series for it needs offshore points.
-- Storage and distributed solar are split across a pool's NYISO zones by baseline load, each zone's share at its
-  largest-load bus. Battery technologies stay separate units, so each keeps its duration.
-- New hydrogen, and retrofits in a pool where no gas retires, go to gas units sampled from the pool's existing fleet:
-  units of the hydrogen technology's type (combined cycle, or combustion turbines and jet engines), else any gas
-  unit. This samples for all new hydrogen, including in pools where gas retires; decision 2 of 2026-12-07 sampled
-  only where no gas retires. In a pool with no gas units, the capacity is split by zone load. Every hydrogen unit has
-  a heat rate of 6.08 MMBtu/MWh (decision of 2026-12-08). `--hydrogen-heat-rate plant` gives each unit the
-  capacity-weighted heat rate of the gas units at its bus, or, in a pool with no gas units, of units sampled
-  elsewhere in New York.
+- Storage, distributed solar and hydrogen are split across a pool's NYISO zones by baseline load and, within each
+  zone, across its buses by theirs (decision of 2026-12-13), so each bus gets its share of the pool's baseline load.
+  Buses with no baseline load get none. "Other new generation" in that decision is read as these three; new nuclear
+  stays one plant at an existing nuclear site (below), and wind and solar keep the rules above. Battery technologies
+  stay separate units, so each keeps its duration.
+- Each hydrogen technology in a pool is still matched to gas plants, for the report and for
+  `--hydrogen-heat-rate plant`: retrofits to the gas units gas.py retires in the pool, and new hydrogen, and retrofits
+  in a pool where no gas retires, to gas units sampled from the pool's existing fleet (units of the hydrogen
+  technology's type, combined cycle or combustion turbines and jet engines, else any gas unit, else units elsewhere
+  in New York). Every hydrogen unit has a heat rate of 6.08 MMBtu/MWh (decision of 2026-12-08), or, with
+  `--hydrogen-heat-rate plant`, the capacity-weighted heat rate of the matched units.
+- `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
+  bus; hydrogen at the buses of the matched gas units, in proportion to their capacity (by zone load where the units
+  lie outside the pool), each unit with the heat rate of the gas units at its bus under `--hydrogen-heat-rate plant`.
+  That rule sampled for all new hydrogen, including in pools where gas retires; decision 2 of 2026-12-07 sampled only
+  where no gas retires.
 - Existing nuclear units are retired oldest first, by Gold Book in-service date, to GenX's existing nuclear in the
   pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.

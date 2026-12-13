@@ -66,13 +66,25 @@ def test_split_by_zone_load_places_each_zone_at_its_largest_load_bus():
     assert s.bus_id.to_dict() == {"C": 1, "E": 3}
 
 
+def test_split_by_bus_load_spreads_each_zone_over_its_buses():
+    s = siting.split_by_bus_load("C&E", make_buses()).set_index("bus_id")
+    assert s.share.to_dict() == pytest.approx({1: 0.6, 2: 0.2, 3: 0.2})   # zones C 0.8, E 0.2; C split 3:1
+    k = siting.split_by_bus_load("K", make_buses())
+    assert k.bus_id.tolist() == [4] and k.share.tolist() == [1.0]          # bus 5 has no load
+    with pytest.raises(ValueError, match="within_zone"):
+        siting.split_new("K", make_buses(), "largest")
+
+
 def test_storage_keeps_each_technology_and_its_duration():
     cap = pd.DataFrame([cap_row("NY_Z_C&E_battery_moderate_0", "battery", 100.0, 400.0),
                         cap_row("NY_Z_C&E_battery_8hour_moderate_0", "battery", 10.0, 80.0)])
     s = siting.storage(cap, make_buses())
-    assert len(s) == 4 and s.EndCap.sum() == pytest.approx(110.0)
+    assert len(s) == 6 and s.EndCap.sum() == pytest.approx(110.0)
+    assert s.groupby("bus_id").EndCap.sum().to_dict() == pytest.approx({1: 66.0, 2: 22.0, 3: 22.0})
     assert (s.EndEnergyCap / s.EndCap).round(6).isin([4.0, 8.0]).all()
     assert s.Name.is_unique
+    s = siting.storage(cap, make_buses(), within_zone="anchor")
+    assert len(s) == 4 and set(s.bus_id) == {1, 3}
 
 
 def test_pumped_hydro_in_a_pool_without_a_plant_is_an_error():
@@ -110,26 +122,37 @@ def gas_fleet():
                              bus_id=[1, 3, 2, 4], Pmax=[100.0, 100.0, 50.0, 40.0], heat_rate=[7.0, 8.0, 10.0, 12.0]))
 
 
-def test_hydrogen_retrofits_go_to_retired_gas_units():
+def test_hydrogen_is_spread_by_bus_load():
     cap = pd.DataFrame([cap_row("NY_Z_C&E_hydrogen_hframe_cc_retrofitngcc_moderate_0", "hydrogen", 300.0)])
     retired = gas_fleet().iloc[[1, 2]]                          # cc2 at bus 3, st1 at bus 2
     u, report = siting.hydrogen(cap, make_buses(), gas_fleet(), retired)
+    assert u.set_index("bus_id").pmax.to_dict() == pytest.approx({1: 180.0, 2: 60.0, 3: 60.0})
+    assert (u.hydrogen_heat_rate == siting.HYDROGEN_HEAT_RATE).all()
+    assert report.sited_at.iloc[0] == "bus load; heat rate of retired gas units"
+    u, _ = siting.hydrogen(cap, make_buses(), gas_fleet(), retired, heat_rate="plant")
+    assert u.hydrogen_heat_rate.to_numpy() == pytest.approx(np.full(3, (100 * 8.0 + 50 * 10.0) / 150))
+
+
+def test_hydrogen_retrofits_go_to_retired_gas_units_with_anchor():
+    cap = pd.DataFrame([cap_row("NY_Z_C&E_hydrogen_hframe_cc_retrofitngcc_moderate_0", "hydrogen", 300.0)])
+    retired = gas_fleet().iloc[[1, 2]]                          # cc2 at bus 3, st1 at bus 2
+    u, report = siting.hydrogen(cap, make_buses(), gas_fleet(), retired, within_zone="anchor")
     u = u.set_index("bus_id")
     assert u.pmax.to_dict() == pytest.approx({2: 100.0, 3: 200.0})
     assert (u.hydrogen_heat_rate == siting.HYDROGEN_HEAT_RATE).all()
     assert report.sited_at.iloc[0] == "retired gas units"
-    u, _ = siting.hydrogen(cap, make_buses(), gas_fleet(), retired, heat_rate="plant")
+    u, _ = siting.hydrogen(cap, make_buses(), gas_fleet(), retired, heat_rate="plant", within_zone="anchor")
     assert u.set_index("bus_id").hydrogen_heat_rate.to_dict() == {2: 10.0, 3: 8.0}
 
 
-def test_new_hydrogen_samples_gas_units_of_its_type():
+def test_new_hydrogen_samples_gas_units_of_its_type_with_anchor():
     cap = pd.DataFrame([cap_row("NY_Z_C&E_hydrogen_hframe_cc_moderate_0", "hydrogen", 150.0)])
-    u, report = siting.hydrogen(cap, make_buses(), gas_fleet(), gas_fleet().iloc[:0], seed=1)
+    u, report = siting.hydrogen(cap, make_buses(), gas_fleet(), gas_fleet().iloc[:0], seed=1, within_zone="anchor")
     assert set(u.bus_id) == {1, 3}                              # both CC units of the pool: 100 MW < 150 MW
     assert u.pmax.sum() == pytest.approx(150.0)
     assert report.sited_at.iloc[0] == "sampled gas units"
     one = pd.DataFrame([cap_row("NY_Z_C&E_hydrogen_hframe_cc_moderate_0", "hydrogen", 50.0)])
-    u, report = siting.hydrogen(one, make_buses(), gas_fleet(), gas_fleet().iloc[:0], seed=1)
+    u, report = siting.hydrogen(one, make_buses(), gas_fleet(), gas_fleet().iloc[:0], seed=1, within_zone="anchor")
     assert len(u) == 1 and report.plants.iloc[0] in ("cc1", "cc2")
 
 

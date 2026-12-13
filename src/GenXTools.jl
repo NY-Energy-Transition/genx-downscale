@@ -25,5 +25,7 @@ include("genx.jl")
 include("cpa.jl")
 include("buses.jl")
 include("acorn.jl")
+include("goldbook.jl")
+include("gas.jl")
 
 end

@@ -1,0 +1,8 @@
+plant,latitude,longitude,zone,bus_id,Name,Pmax,is_small
+Niagara,43.142,-79.04,A,55,hydro_00,2400.1,False
+Rochester,43.176,-77.628,B,53,hydro_01,300.2,True
+Oswego,43.3,-76.33,C,50,hydro_02,62.07096774193548,False
+Finger Lakes,42.42,-77.82,C,63,hydro_03,258.6290322580645,True
+St Lawrence,44.846,-74.821,D,48,hydro_04,800.5,False
+Hudson,43.086,-73.78,F,41,hydro_05,280.9578947368421,False
+Mohawk,42.702,-73.628,F,42,hydro_06,100.34210526315789,True

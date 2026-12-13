@@ -1,0 +1,247 @@
+# The command line: julia --project=. -m GenXTools <command> --help for each command's options. The options keep the
+# names they had in the Python package (python -m genx_tools.<command>).
+
+const GENX_HELP = "GenX case directory (results/capacity.csv) or an MGA combined capacity table"
+
+"""A "KEY=VALUE" option split into its key and the value parsed by `parse_value`."""
+function key_value(text::AbstractString, parse_value)
+    parts = split(text, "=")
+    length(parts) == 2 || throw(ArgumentError("expected KEY=VALUE, got $text"))
+    return String(parts[1]) => parse_value(parts[2])
+end
+
+"""The MGA options shared by build and gas."""
+function add_mga_options!(s::ArgParseSettings)
+    @add_arg_table! s begin
+        "--case-id"
+            help = "MGA table: the solution's case id"
+        "--iter"
+            dest_name = "iteration"
+            arg_type = Int
+            help = "MGA table: the solution's Iter"
+        "--mga"
+            help = "MGA table: Min, Max or Results"
+    end
+end
+
+"""The settings for the command line. With `testing`, a parse error throws rather than exiting."""
+function cli_settings(; testing::Bool=false)
+    kw = testing ? (; exc_handler=ArgParse.debug_handler, exit_after_help=false) : (;)
+    s = ArgParseSettings(; prog="julia --project=. -m GenXTools",
+                         description="Turn a GenX capacity-expansion solution for New York into the inputs of an " *
+                                     "ACORN production-cost run.", kw...)
+    @add_arg_table! s begin
+        "build"
+            help = "write an ACORN run's config/gen/ from one GenX solution"
+            action = :command
+        "gas"
+            help = "write thermal_config.csv: the existing gas fleet retired or duplicated to GenX's gas capacity"
+            action = :command
+        "series"
+            help = "stand-in wind and solar series for a run written by build, borrowed from the nearest " *
+                   "reference unit"
+            action = :command
+        "ties"
+            help = "hourly import and export caps for the interconnect Sources, from GenX's least-cost flows"
+            action = :command
+        "goldbook"
+            help = "in-service dates of NY generators from the text of NYISO's Gold Book (pdftotext -layout)"
+            action = :command
+    end
+
+    for (cmd, f) in [("build", "build_run"), ("gas", "build_gas"), ("series", "borrow_series"), ("ties", "build_ties"),
+                     ("goldbook", "write_goldbook")]
+        s[cmd].description = "The method, inputs and outputs are in the docstring of GenXTools.$f (in the Julia " *
+                             "REPL, `using GenXTools` and then `?GenXTools.$f`)."
+    end
+
+    @add_arg_table! s["build"] begin
+        "--genx"
+            required = true
+            help = GENX_HELP
+    end
+    add_mga_options!(s["build"])
+    @add_arg_table! s["build"] begin
+        "--cpa"
+            help = "GenX CPA downscaling table (CPA_downscaled_capacity_<p>.csv or Selected_CPA_*.csv)"
+        "--run"
+            required = true
+            help = "reference ACORN run directory (e.g. runs/test_run)"
+        "--out"
+            required = true
+            help = "run directory to write"
+        "--fuel-prices"
+            help = "ACORN's weekly fuel prices, for the gas units' COST_1"
+        "--gas-scale"
+            arg_type = Float64
+            default = 1.0
+            help = "multiplier on GenX's gas capacity"
+        "--gas-method"
+            default = "oldest_first"
+            range_tester = in(METHODS)
+            help = "how gas units are chosen for retirement: $(join(METHODS, ", "))"
+        "--seed"
+            arg_type = Int
+            default = 0
+            help = "seed for random gas retirement and hydrogen sampling"
+        "--pre-retire"
+            help = "CSV of gas PTIDs to retire first"
+        "--split-combined"
+            action = :store_true
+            help = "split the C&E and G-I gas targets by existing gas capacity, as acorn-julia does"
+        "--hydrogen-heat-rate"
+            default = string(HYDROGEN_HEAT_RATE)
+            help = "hydrogen heat rate in MMBtu/MWh, the same for every unit (the default is test_run's), " *
+                   "or \"plant\" for the capacity-weighted heat rate of the gas units each technology " *
+                   "is matched to (with --within-zone anchor and matched units in the pool, of those at each unit's " *
+                   "bus)"
+        "--hydrogen-fuel-price"
+            arg_type = Float64
+            default = HYDROGEN_FUEL_PRICE
+            help = "hydrogen fuel price in \$/MMBtu (the default is test_run's)"
+        "--nuclear-bus"
+            action = :append_arg
+            metavar = "POOL=BUS"
+            help = "bus for a pool's new nuclear, e.g. G-I=73 (repeatable)"
+        "--within-zone"
+            default = "load"
+            range_tester = in(WITHIN_ZONE)
+            help = "load: storage, distributed solar and hydrogen spread over each zone's buses by " *
+                   "baseline load; anchor: storage and distributed solar at each zone's largest-load bus, and " *
+                   "hydrogen at the buses of the gas units it is matched to (retired or sampled)"
+    end
+
+    @add_arg_table! s["gas"] begin
+        "--genx"
+            required = true
+            help = GENX_HELP
+    end
+    add_mga_options!(s["gas"])
+    @add_arg_table! s["gas"] begin
+        "--out"
+            required = true
+            help = "thermal_config.csv to write, e.g. <ACORN.jl>/runs/<run>/config/gen/thermal_config.csv"
+        "--scale"
+            arg_type = Float64
+            default = 1.0
+            help = "multiply GenX's gas capacity"
+        "--method"
+            default = "oldest_first"
+            range_tester = in(METHODS)
+            help = "retirement order: $(join(METHODS, ", ")); oldest_first goes by Gold Book in-service date"
+        "--split-combined"
+            action = :store_true
+            help = "split the C&E and G-I targets by existing gas capacity and match each NYISO zone on its own, " *
+                   "as acorn-julia does, instead of matching each combined zone as one pool"
+        "--seed"
+            arg_type = Int
+            default = 0
+            help = "random seed for duplication and --method random"
+        "--fleet"
+            help = "existing fleet (default: the package's src/genx_tools/data/existing_thermal_fleet.csv)"
+        "--fuel-prices"
+            help = "ACORN's weekly fuel prices (time_series/fuelPriceWeekly_2023.csv), for COST_1 in \$/MWh"
+        "--pre-retire"
+            help = "CSV of PTIDs to retire first, e.g. the package's src/genx_tools/data/retired_generators_2025.csv " *
+                   "(not done in acorn-julia)"
+    end
+
+    @add_arg_table! s["series"] begin
+        "--run"
+            required = true
+            help = "run directory written by build"
+        "--reference"
+            required = true
+            help = "reference run whose units have series (e.g. runs/test_run)"
+        "--timeseries"
+            required = true
+            help = "the reference run's series (time_series/<climate>)"
+        "--year"
+            required = true
+            nargs = '+'
+            arg_type = Int
+            help = "years of the series"
+        "--out-dir"
+            required = true
+            help = "TIMESERIES_DIR for the new run"
+    end
+
+    @add_arg_table! s["ties"] begin
+        "--genx"
+            required = true
+            help = "GenX case with results/ and system/ (least-cost run)"
+        "--run"
+            required = true
+            help = "ACORN run directory (simulation.json, config/)"
+        "--timeseries"
+            required = true
+            help = "time_series/<climate> directory"
+        "--year"
+            required = true
+            arg_type = Int
+            help = "year of the ACORN series"
+        "--out-dir"
+            required = true
+        "--label"
+            help = "year label in output names (default --year)"
+        "--norm-peak"
+            arg_type = Float64
+            help = "reference NY net-load peak, MW (median historical annual peak)"
+        "--genx-utc-offset"
+            arg_type = Int
+            default = -5
+            help = "GenX local time minus UTC, hours"
+        "--tie-map"
+            help = "tie map CSV (default src/genx_tools/data/genx_tie_map.csv)"
+        "--window-days"
+            arg_type = Int
+            default = 45
+            help = "match GenX days within this many days"
+        "--fixed-cap"
+            action = :append_arg
+            metavar = "SOURCE=MW"
+            help = "a cap in MW for one Source in every hour, both directions, in place of GenX's flows, e.g. " *
+                   "Source_PJM_HTP_VFT_81=975 (repeatable)"
+    end
+
+    @add_arg_table! s["goldbook"] begin
+        "text"
+            required = true
+            help = "pdftotext -layout output of the Gold Book"
+        "--out"
+            required = true
+    end
+    return s
+end
+
+"""Run one command from the arguments `args` (as in `ARGS`)."""
+function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false)
+    parsed = parse_args(args, cli_settings(; testing))
+    parsed === nothing && return 0                   # --help, when testing
+    cmd = parsed["%COMMAND%"]
+    a = parsed[cmd]
+    if cmd == "build"
+        rate = a["hydrogen-heat-rate"] == "plant" ? "plant" : parse(Float64, a["hydrogen-heat-rate"])
+        build_run(a["genx"], a["run"], a["out"]; cpa_path=a["cpa"], case_id=a["case-id"], iteration=a["iteration"],
+                  mga=a["mga"], gas_scale=a["gas-scale"], gas_method=a["gas-method"], seed=a["seed"],
+                  fuel_prices=a["fuel-prices"], pre_retire=a["pre-retire"], split_combined=a["split-combined"],
+                  hydrogen_heat_rate=rate, hydrogen_fuel_price=a["hydrogen-fuel-price"],
+                  nuclear_bus=Dict(key_value(x, v -> parse(Int, v)) for x in a["nuclear-bus"]),
+                  within_zone=a["within-zone"])
+    elseif cmd == "gas"
+        build_gas(a["genx"], a["out"]; scale=a["scale"], method=a["method"], seed=a["seed"], fleet_path=a["fleet"],
+                  fuel_prices=a["fuel-prices"], pre_retire=a["pre-retire"], split_combined=a["split-combined"],
+                  case_id=a["case-id"], iteration=a["iteration"], mga=a["mga"])
+    elseif cmd == "series"
+        borrow_series(a["run"], a["reference"], a["timeseries"], a["year"], a["out-dir"])
+    elseif cmd == "ties"
+        build_ties(a["genx"], a["run"], a["timeseries"], a["year"], a["out-dir"]; label=a["label"],
+                   norm_peak=a["norm-peak"], offset=a["genx-utc-offset"], tie_map_path=a["tie-map"],
+                   window=a["window-days"], fixed=Dict(key_value(x, v -> parse(Float64, v)) for x in a["fixed-cap"]))
+    elseif cmd == "goldbook"
+        write_goldbook(a["text"], a["out"])
+    end
+    return 0
+end
+
+(@main)(args) = run_command(args)

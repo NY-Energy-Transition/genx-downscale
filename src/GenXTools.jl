@@ -29,5 +29,7 @@ include("goldbook.jl")
 include("gas.jl")
 include("siting.jl")
 include("build.jl")
+include("series.jl")
+include("ties.jl")
 
 end

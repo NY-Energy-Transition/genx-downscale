@@ -138,11 +138,11 @@ function cli_settings(; testing::Bool=false)
             default = 0
             help = "random seed for duplication and --method random"
         "--fleet"
-            help = "existing fleet (default: the package's src/genx_tools/data/existing_thermal_fleet.csv)"
+            help = "existing fleet (default: the package's src/data/existing_thermal_fleet.csv)"
         "--fuel-prices"
             help = "ACORN's weekly fuel prices (time_series/fuelPriceWeekly_2023.csv), for COST_1 in \$/MWh"
         "--pre-retire"
-            help = "CSV of PTIDs to retire first, e.g. the package's src/genx_tools/data/retired_generators_2025.csv " *
+            help = "CSV of PTIDs to retire first, e.g. the package's src/data/retired_generators_2025.csv " *
                    "(not done in acorn-julia)"
     end
 
@@ -192,7 +192,7 @@ function cli_settings(; testing::Bool=false)
             default = -5
             help = "GenX local time minus UTC, hours"
         "--tie-map"
-            help = "tie map CSV (default src/genx_tools/data/genx_tie_map.csv)"
+            help = "tie map CSV (default src/data/genx_tie_map.csv)"
         "--window-days"
             arg_type = Int
             default = 45

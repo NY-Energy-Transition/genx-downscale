@@ -17,7 +17,7 @@ using JSON
 using Printf
 
 """The package's reference tables (see the README in this directory)."""
-const DATA = joinpath(@__DIR__, "genx_tools", "data")
+const DATA = joinpath(@__DIR__, "data")
 
 include("nprandom.jl")
 include("tables.jl")

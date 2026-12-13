@@ -1,7 +1,8 @@
-# genx-downscale
+# genx-tools
 
-Downscale a GenX capacity-expansion solution for New York to the inputs of an
-[ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run.
+Tools that turn a GenX capacity-expansion solution for New York into the inputs of an
+[ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run. Until 2026-12-13 the repository was
+named genx-downscale, and the package `genx_downscale`.
 
 ## Purpose
 
@@ -43,7 +44,7 @@ There is no journal article on the package yet.
 ## Data reference
 
 The package reads GenX results and an ACORN run; neither is in this repository. It includes six reference tables,
-in `src/genx_downscale/data/`.
+in `src/genx_tools/data/`.
 
 ### GenX results
 
@@ -75,7 +76,7 @@ on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 
 ### Data included in the package
 
-| File in `src/genx_downscale/data/` | Contents | Source |
+| File in `src/genx_tools/data/` | Contents | Source |
 |---|---|---|
 | `existing_thermal_fleet.csv` | the 227 existing NY thermal units, with heat rates, ramps and buses of the reduced NYgrid network (used by `gas`) | `Data/clcpa2040/config/thermal_config.csv` of [NatLabRockies/nygrid2sienna](https://github.com/NatLabRockies/nygrid2sienna), commit cbf9ca0 (BSD 3-Clause) |
 | `retired_generators_2025.csv` | PTIDs that nygrid2sienna marks unavailable in its 2040 cases (optional input to `gas --pre-retire`) | the same |
@@ -84,7 +85,7 @@ on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
 
-`src/genx_downscale/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright
+`src/genx_tools/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright
 notice, and lists the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
 
 ## Installation
@@ -111,8 +112,8 @@ There is no release yet, so install from the repository with [uv](https://github
 package on its own:
 
 ```
-git clone https://github.com/NY-Energy-Transition/genx-downscale.git
-cd genx-downscale
+git clone https://github.com/NY-Energy-Transition/genx-tools.git
+cd genx-tools
 uv sync
 uv run pytest
 ```
@@ -122,12 +123,12 @@ To read acorn-julia's `.xlsx` workbooks, run `uv sync --extra xlsx` instead of `
 As a submodule of another project, from that project's root:
 
 ```
-git submodule add https://github.com/NY-Energy-Transition/genx-downscale.git genx-downscale
-uv add --editable --no-workspace ./genx-downscale
+git submodule add https://github.com/NY-Energy-Transition/genx-tools.git genx-tools
+uv add --editable --no-workspace ./genx-tools
 ```
 
 (`--no-workspace` stops uv from making the submodule a workspace member, since it sits inside the other project.) To
-read acorn-julia's `.xlsx` workbooks, install the `xlsx` extra (`uv add --editable "./genx-downscale[xlsx]"`).
+read acorn-julia's `.xlsx` workbooks, install the `xlsx` extra (`uv add --editable "./genx-tools[xlsx]"`).
 
 vsrikrish/ny-energy-transition includes the package this way.
 
@@ -138,15 +139,15 @@ to an ACORN.jl checkout, `<run>` the new run's name and `<study>` an MGA study d
 where the package is installed (with `uv run` in front, or with its `.venv` activated).
 
 ```
-python -m genx_downscale.build --genx <GenX case dir> \
+python -m genx_tools.build --genx <GenX case dir> \
     --cpa <study>/MGA_Combined_Results/CPA_downscaled_capacity_p3.csv \
     --run <sienna_ny>/runs/test_run --out <sienna_ny>/runs/<run> \
     --fuel-prices <sienna_ny>/time_series/fuelPriceWeekly_2023.csv
 
-python -m genx_downscale.series --run <sienna_ny>/runs/<run> --reference <sienna_ny>/runs/test_run \
+python -m genx_tools.series --run <sienna_ny>/runs/<run> --reference <sienna_ny>/runs/test_run \
     --timeseries <sienna_ny>/time_series/historical --year 1983 --out-dir <sienna_ny>/runs/<run>/time_series
 
-python -m genx_downscale.ties --genx <GenX case dir> --run <sienna_ny>/runs/<run> \
+python -m genx_tools.ties --genx <GenX case dir> --run <sienna_ny>/runs/<run> \
     --timeseries <sienna_ny>/runs/<run>/time_series --year 1983 --norm-peak 31500 \
     --out-dir <sienna_ny>/runs/<run>/time_series
 ```
@@ -176,18 +177,18 @@ To rebuild the Gold Book table from the PDF (here the 2026 edition):
 
 ```
 pdftotext -layout 2026-Gold-Book-Public.pdf goldbook.txt
-python -m genx_downscale.goldbook goldbook.txt --out src/genx_downscale/data/goldbook_2026_in_service.csv
+python -m genx_tools.goldbook goldbook.txt --out src/genx_tools/data/goldbook_2026_in_service.csv
 ```
 
 ## Contribution Guidelines
 
 Please report bugs in the repository's
-[GitHub issues](https://github.com/NY-Energy-Transition/genx-downscale/issues), and propose changes as pull requests.
+[GitHub issues](https://github.com/NY-Energy-Transition/genx-tools/issues), and propose changes as pull requests.
 `uv run pytest` runs the tests in `tests/`.
 
 ## API Reference
 
-There is no documentation site. The modules are in `src/genx_downscale/`:
+There is no documentation site. The modules are in `src/genx_tools/`:
 
 | Module | Writes |
 |---|---|
@@ -208,5 +209,5 @@ options. The siting rules are in `siting.py`'s docstring; `docs/design.md` recor
 
 ## License
 
-The code is under the MIT license (`LICENSE`). Files in `src/genx_downscale/data/` keep the licenses listed in
+The code is under the MIT license (`LICENSE`). Files in `src/genx_tools/data/` keep the licenses listed in
 that directory's README.

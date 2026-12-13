@@ -1,10 +1,10 @@
-"""Tests for genx_downscale.genx: resource classes and the two capacity-table layouts."""
+"""Tests for genx_tools.genx: resource classes and the two capacity-table layouts."""
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from genx_downscale import gas, genx
+from genx_tools import gas, genx
 
 # every NY technology name in three GenX tables: the least-cost results of the inputs_p3 base study and the MGA
 # combined capacity tables of inputs_p3_base and inputs_p3_HighHydrogen_CurrentPolicy

@@ -1,8 +1,8 @@
-"""Tests for genx_downscale.gas (natural-gas matching to a GenX solution, after acorn-julia)."""
+"""Tests for genx_tools.gas (natural-gas matching to a GenX solution, after acorn-julia)."""
 import pandas as pd
 import pytest
 
-from genx_downscale import gas as gas_fleet
+from genx_tools import gas as gas_fleet
 
 ZONAL = {z: [z] for z in "ACEK"}                               # one pool per zone, as acorn-julia matches
 

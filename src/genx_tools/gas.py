@@ -41,9 +41,9 @@ With gas units in the fleet, set "thermal_formulation" in simulation.json to "di
 or "basic_uc" (on/off binaries).
 
 Examples:
-  python -m genx_downscale.gas --genx <GenX case dir> --fuel-prices <sienna_ny>/time_series/fuelPriceWeekly_2023.csv \\
+  python -m genx_tools.gas --genx <GenX case dir> --fuel-prices <sienna_ny>/time_series/fuelPriceWeekly_2023.csv \\
       --out <sienna_ny>/runs/<run>/config/gen/thermal_config.csv
-  python -m genx_downscale.gas --genx <study>/MGA_Combined_Results/combined_capacity_multIter_p3.csv --iter 3 \\
+  python -m genx_tools.gas --genx <study>/MGA_Combined_Results/combined_capacity_multIter_p3.csv --iter 3 \\
       --mga Max --out <sienna_ny>/runs/<run>/config/gen/thermal_config.csv
 """
 import argparse

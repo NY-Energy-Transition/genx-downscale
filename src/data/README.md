@@ -18,6 +18,10 @@ Reference data for the package's functions (files in `src/`).
   Arthur Kill Cogen as deactivated on 2024-03-02, and Binghamton's fleet name records its retirement (1/9/18).
 - `genx_tie_map.csv`: which GenX external lines feed each ACORN interconnect Source, for `ties.jl`. Drafted for
   the least-cost solution of the inputs_p3 base study; check it before using another GenX network.
+- `genx_line_map.csv`: for each line of GenX's `Network.csv` in the inputs_p3 base study, the ACORN interface (by
+  the `zones` label of nygrid2sienna's table) or interconnect Source its new capacity widens, or `none` for a line
+  ACORN doesn't model; for `transmission.jl`. The PJM shares are `genx_tie_map.csv`'s. Check it before using another
+  GenX network.
 - `existing_nuclear.csv`: the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2) as
   ACORN's `runs/test_run/config/gen/nuclear_config.csv` has them (commit f1d2d07 of NY-Energy-Transition/ACORN.jl),
   with each unit's PTID added from `goldbook_2026_in_service.csv`. `siting.jl` retires them oldest first, by their

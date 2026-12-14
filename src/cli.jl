@@ -123,6 +123,12 @@ function cli_settings(; testing::Bool=false)
             help = "load: storage, distributed solar and hydrogen spread over each zone's buses by " *
                    "baseline load; anchor: storage and distributed solar at each zone's largest-load bus, and " *
                    "hydrogen at the buses of the gas units it is matched to (retired or sampled)"
+        "--transmission"
+            help = "GenX's transmission builds, added to the reference run's interface and interconnect limits: a " *
+                   "case directory (results/network_expansion.csv), that file, or an MGA study's " *
+                   "combined_network_expansion table (with the same --case-id, --iter and --mga)"
+        "--network"
+            help = "GenX's Network.csv or its case directory, needed when --transmission is a table"
     end
 
     @add_arg_table! s["gas"] begin
@@ -262,7 +268,7 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
                   fuel_prices=a["fuel-prices"], pre_retire=a["pre-retire"], split_combined=a["split-combined"],
                   hydrogen_heat_rate=rate, hydrogen_fuel_price=a["hydrogen-fuel-price"],
                   nuclear_bus=Dict(key_value(x, v -> parse(Int, v)) for x in a["nuclear-bus"]),
-                  within_zone=a["within-zone"])
+                  within_zone=a["within-zone"], transmission=a["transmission"], network=a["network"])
     elseif cmd == "gas"
         build_gas(a["genx"], a["out"]; scale=a["scale"], method=a["method"], seed=a["seed"], fleet_path=a["fleet"],
                   fuel_prices=a["fuel-prices"], pre_retire=a["pre-retire"], split_combined=a["split-combined"],

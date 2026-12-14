@@ -68,6 +68,10 @@ uses the iter whose cluster capacities match the chosen solution.
 `ties` takes a GenX case directory and reads its `results/flow.csv`, `results/power_balance.csv`,
 `system/Network.csv` and `system/Demand_data.csv`.
 
+`build --transmission` takes GenX's transmission builds: a case directory (`results/network_expansion.csv`) or an MGA
+study's `MGA_Combined_Results/combined_network_expansion_multIter_p3.csv`, with the solution chosen by the same
+options as `--genx`. With the MGA table, `--network` gives GenX's `Network.csv` or the case directory that holds it.
+
 In [vsrikrish/ny-energy-transition](https://github.com/vsrikrish/ny-energy-transition), the repository of experiments
 that use the package, `workflow/get_genx.sh` copies the least-cost Current Policy case and the study's MGA tables from
 two shared Google Drive folders.
@@ -79,7 +83,9 @@ two shared Google Drive folders.
 the one `series` writes), one file per series and year (`load_baseline_1983.csv`, `hydro_1983.csv`, ...), 8760 rows
 on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 (`time_series/fuelPriceWeekly_2023.csv`) with `--fuel-prices`. `neighbors` reads New York's baseline, ResStock and
-ComStock load series for each year of `--years` from `--load-dir`, for its monthly load factors.
+ComStock load series for each year of `--years` from `--load-dir`, for its monthly load factors. `build
+--transmission` finds interfaces by the `zones` column of the reference run's `config/grid/interfaceflow_limits.csv`,
+which ACORN's table has from nygrid2sienna.
 
 ### Data included in the package
 
@@ -91,6 +97,7 @@ ComStock load series for each year of `--years` from `--load-dir`, for its month
 | `goldbook_ptid_aliases.csv` | PTIDs in `existing_thermal_fleet.csv` whose plants the 2026 Gold Book lists under other PTIDs, each mapped to the PTID of the plant's first unit | the 2026 Gold Book |
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
+| `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
 
 `src/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright notice, and lists
 the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
@@ -182,6 +189,14 @@ Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<ACORN.jl>/runs/<run>/time_series`
 GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` caps ACORN's `PJM_HTP_VFT` Source
 at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
+
+Without `--transmission`, a run keeps the reference run's interface and interconnect limits (in `test_run`,
+nygrid2sienna's interface table). With it, `build` adds the solution's transmission builds to those limits: each new
+line widens the interfaces it crosses, or its interconnect, in both directions (`add_transmission` gives the rules,
+and `src/data/genx_line_map.csv` the lines). For the least-cost solution, `--transmission <GenX case dir>`; for an MGA
+solution, `--transmission <study>/MGA_Combined_Results/combined_network_expansion_multIter_p3.csv --network <GenX case
+dir>` with the same `--mga` and `--iter` as `--genx`. The run's `config/grid/transmission_expansion.csv` lists the
+limits changed.
 
 For ACORN's `"neighbors": "nodes"` option, `neighbors` writes the run's `config/neighbors/` from GenX's neighbor zones.
 The command below takes them from the least-cost solution in an MGA study's combined table; `--mga Min --iter 7` would
@@ -278,6 +293,7 @@ There is no documentation site. The code is in `src/`:
 | `buses.jl` | `read_buses`, `nearest` | (reader) a run's NY buses with baseline load; nearest bus and proportional splits |
 | `series.jl` | `borrow_series` | stand-in `wind_<year>.csv` and `solar_<year>.csv` for a new run, copied from the nearest reference units |
 | `ties.jl` | `build_ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
+| `transmission.jl` | `add_transmission`, `read_expansion` | a run's `config/grid/interfaceflow_limits.csv` and `external_interconnects.csv` with a GenX solution's transmission builds added, and `transmission_expansion.csv` |
 | `neighbors.jl` | `build_neighbors` | a run's `config/neighbors/`: the load shares of ISO-NE's, PJM's and IESO's external buses, monthly load factors, and the regions' thermal, wind and solar, hydro and storage units |
 | `genx.jl` | `read_capacity` | (reader) one table of NY resources with class and capacity |
 | `zones.jl` | | (constants) GenX zones and the NYISO zones each covers |

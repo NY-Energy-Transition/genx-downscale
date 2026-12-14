@@ -26,10 +26,11 @@ the reference run's buses, using their baseline load. Wind and solar without CPA
 buses in proportion to the reference run's wind and utility solar capacity, and its hydro plants are scaled to GenX's
 hydro capacity.
 
-With `transmission` (GenX's network_expansion.csv, its case directory, or an MGA study's combined
-combined_network_expansion table, read with the same `case_id`, `iteration` and `mga`), `add_transmission` adds the
-solution's transmission builds to the reference run's interface and interconnect limits and writes them to
-<out>/config/grid/. `network` is GenX's Network.csv or its case directory, needed when `transmission` is a table.
+`transmission` is GenX's network_expansion.csv, its case directory, or an MGA study's combined_network_expansion
+table (read with the same `case_id`, `iteration` and `mga`). When it is given, `add_transmission` adds the solution's
+transmission builds to the reference run's interface and interconnect limits and writes them to <out>/config/grid/.
+`network` is GenX's Network.csv or its case directory, needed when `transmission` is a file rather than a case
+directory.
 
 Writes to <out>/config/gen/:
 - thermal_config.csv (with `build_gas`'s _matching.csv and _retired.csv), nuclear_config.csv, hydrogen_config.csv,

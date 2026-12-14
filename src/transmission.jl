@@ -3,7 +3,8 @@
 
 default_line_map() = joinpath(DATA, "genx_line_map.csv")
 
-"""Limits of this size or more (MW) mean unlimited in ACORN's interface table, which writes them as -9999."""
+"""Limits whose absolute value is this or more (MW) are unlimited in ACORN's interface table, where they appear as
+-9999."""
 const UNLIMITED_MW = 9999.0
 
 """
@@ -40,20 +41,22 @@ the new transmission of one GenX solution added to their limits.
 the solution chosen by `case_id`, `iteration` and `mga`). `network` is GenX's Network.csv or the case directory that
 holds it; it defaults to `expansion` when that is a case directory.
 
-`line_map_path` (default `data/genx_line_map.csv`) says where each GenX line goes, one row per ACORN limit it changes:
-- `interface`: an interface of interfaceflow_limits.csv, by its `zones` label (nygrid2sienna's table, ACORN's
-  default). The line's new capacity times `share` widens both of the interface's limits; a limit of 9,999 MW or more
-  stays as it is (unlimited).
-- `interconnect` with `how` = `add`: an interconnect row of external_interconnects.csv, by its Source name
-  (Source_<name>_<bus_id>, as in `sources`). The line's new capacity times `share` widens both of its limits. The
-  three PJM rows split GenX's two lines to PJM_Rest in the shares of `genx_tie_map.csv`.
+`line_map_path` (default `data/genx_line_map.csv`) says where each GenX line goes, one row per ACORN limit it changes.
+Its `table` column is one of:
+- `interface`: an interface of interfaceflow_limits.csv; `target` is the interface's `zones` label (nygrid2sienna's
+  table, ACORN's default). The line's new capacity times `share` widens both of the interface's limits; a limit whose
+  absolute value is 9,999 MW or more stays as it is (unlimited).
+- `interconnect` with `how` = `add`: an interconnect row of external_interconnects.csv; `target` is its Source name
+  (Source_<name>_<bus_id>, as in `sources`). The line's new capacity times `share` widens both of its limits. The new
+  capacity of GenX's two lines to PJM_Rest is split over three PJM rows in the shares of `genx_tie_map.csv`.
 - `interconnect` with `how` = `total`: the row's limits are set to ± `share` times GenX's existing plus new capacity.
   This is for CHPE, which GenX has at 0 MW existing and builds, and which ACORN's HQ_J interconnect already includes.
 - `none`: a line ACORN doesn't model (inside PJM, Hydro-Québec to ISO-NE, IESO to Hydro-Québec).
 
-New capacity is rounded to 0.1 MW, which drops the solver's residues of 1e-5 MW and less. A line with new capacity
-that the map lacks is an error. Since the limits always start from the reference run's tables, building a run again
-doesn't add the builds twice; `out` must therefore differ from `run`.
+New capacity is rounded to 0.1 MW, which sets the solver's values of 1e-5 MW and less to 0. A line that has new
+capacity but no row in the map raises an error. The limits always start from the reference run's tables, so building a
+run again doesn't add the builds twice. For the same reason `out` must differ from `run`: writing into the reference
+run would change the tables the next build starts from.
 
 Also writes `out`/config/grid/transmission_expansion.csv: each line with new capacity (or a `total` row), the ACORN
 limit it changes and by how much (MW, the change in the upper limit).

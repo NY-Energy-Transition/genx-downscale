@@ -126,9 +126,11 @@ function cli_settings(; testing::Bool=false)
         "--transmission"
             help = "GenX's transmission builds, added to the reference run's interface and interconnect limits: a " *
                    "case directory (results/network_expansion.csv), that file, or an MGA study's " *
-                   "combined_network_expansion table (with the same --case-id, --iter and --mga)"
+                   "combined_network_expansion table (the solution chosen by --case-id, --iter and --mga, as for " *
+                   "--genx)"
         "--network"
-            help = "GenX's Network.csv or its case directory, needed when --transmission is a table"
+            help = "GenX's Network.csv or its case directory, needed when --transmission is a file rather than a " *
+                   "case directory"
     end
 
     @add_arg_table! s["gas"] begin

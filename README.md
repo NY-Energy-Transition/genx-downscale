@@ -68,9 +68,10 @@ uses the iter whose cluster capacities match the chosen solution.
 `ties` takes a GenX case directory and reads its `results/flow.csv`, `results/power_balance.csv`,
 `system/Network.csv` and `system/Demand_data.csv`.
 
-`build --transmission` takes GenX's transmission builds: a case directory (`results/network_expansion.csv`) or an MGA
-study's `MGA_Combined_Results/combined_network_expansion_multIter_p3.csv`, with the solution chosen by the same
-options as `--genx`. With the MGA table, `--network` gives GenX's `Network.csv` or the case directory that holds it.
+`build --transmission` takes GenX's transmission builds: a case directory (`results/network_expansion.csv`), that
+file, or an MGA study's `MGA_Combined_Results/combined_network_expansion_multIter_p3.csv`, with the solution chosen by
+the same options as `--genx`. When `--transmission` is a file rather than a case directory, `--network` gives GenX's
+`Network.csv` or the case directory that holds it.
 
 In [vsrikrish/ny-energy-transition](https://github.com/vsrikrish/ny-energy-transition), the repository of experiments
 that use the package, `workflow/get_genx.sh` copies the least-cost Current Policy case and the study's MGA tables from
@@ -85,7 +86,7 @@ on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
 (`time_series/fuelPriceWeekly_2023.csv`) with `--fuel-prices`. `neighbors` reads New York's baseline, ResStock and
 ComStock load series for each year of `--years` from `--load-dir`, for its monthly load factors. `build
 --transmission` finds interfaces by the `zones` column of the reference run's `config/grid/interfaceflow_limits.csv`,
-which ACORN's table has from nygrid2sienna.
+a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 
 ### Data included in the package
 
@@ -191,11 +192,12 @@ at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
 
 Without `--transmission`, a run keeps the reference run's interface and interconnect limits (in `test_run`,
-nygrid2sienna's interface table). With it, `build` adds the solution's transmission builds to those limits: each new
-line widens the interfaces it crosses, or its interconnect, in both directions (`add_transmission` gives the rules,
-and `src/data/genx_line_map.csv` the lines). For the least-cost solution, `--transmission <GenX case dir>`; for an MGA
-solution, `--transmission <study>/MGA_Combined_Results/combined_network_expansion_multIter_p3.csv --network <GenX case
-dir>` with the same `--mga` and `--iter` as `--genx`. The run's `config/grid/transmission_expansion.csv` lists the
+nygrid2sienna's interface table). With it, `build` adds the solution's transmission builds to those limits: each
+line's new capacity widens the interfaces it crosses, or its interconnect, in both directions (the rules are in
+`add_transmission`'s docstring, the line map in `src/data/genx_line_map.csv`). For the least-cost solution, pass
+`--transmission <GenX case dir>`; for an MGA solution, pass `--transmission
+<study>/MGA_Combined_Results/combined_network_expansion_multIter_p3.csv --network <GenX case dir>` with the same
+`--mga` and `--iter` as `--genx`. The run's `config/grid/transmission_expansion.csv` lists the
 limits changed.
 
 For ACORN's `"neighbors": "nodes"` option, `neighbors` writes the run's `config/neighbors/` from GenX's neighbor zones.

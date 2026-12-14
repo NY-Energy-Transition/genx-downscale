@@ -1,17 +1,14 @@
 # add_transmission: a GenX solution's builds widen the reference run's limits.
 
-"""A reference run with nygrid2sienna's interface table and the test interconnects, a GenX Network.csv and a combined
-expansion table of two solutions, in a scratch directory. Returns (run, network, expansion)."""
+"""A reference run with nygrid2sienna's 2040 interface table and the test interconnects, a GenX Network.csv and a
+combined expansion table of two solutions, in a scratch directory. Returns (run, network, expansion)."""
 function transmission_fixture()
     dir = scratch()
     grid = mkpath(joinpath(dir, "ref", "config", "grid"))
-    write(joinpath(grid, "interfaceflow_limits.csv"), """
-        index,rating_lb,rating_ub,zones
-        6,-1600,3300,E-G
-        10,-9999,5172,I-J
-        12,-3400,5650,E-F+E-G
-        13,-175,175,K-J
-        """)
+    # the 2040 limits; the 2030 table that add_transmission starts from has E-G 2300 and I-J 4350
+    lim2040 = replace(read(G.default_interface_limits(), String), "6,-1600,2300,E-G" => "6,-1600,3300,E-G",
+                      "10,-9999,4350,I-J" => "10,-9999,5172,I-J")
+    write(joinpath(grid, "interfaceflow_limits.csv"), lim2040)
     cp(joinpath(DATA, "external_interconnects.csv"), joinpath(grid, "external_interconnects.csv"))
     write(joinpath(dir, "Network.csv"), """
         Network_zones,Network_Lines,transmission_path_name,Line_Max_Flow_MW
@@ -43,12 +40,24 @@ interconnects(out) = G.read_table(joinpath(out, "config", "grid", "external_inte
 
     report = quiet(() -> G.add_transmission(expansion, run, out; network, mga="Min"))
     lim = limits(out)
-    @testset "interfaces widen both ways, unlimited bounds stay" begin
-        @test Tuple(lim[lim.zones .== "E-G", [:rating_lb, :rating_ub]][1, :]) == (-2600.0, 4300.0)
+    @testset "interfaces widen both ways from the 2030 limits, unlimited bounds stay" begin
+        @test nrow(lim) == 13
+        @test Tuple(lim[lim.zones .== "E-G", [:rating_lb, :rating_ub]][1, :]) == (-2600.0, 3300.0)
         @test Tuple(lim[lim.zones .== "E-F+E-G", [:rating_lb, :rating_ub]][1, :]) == (-4400.0, 6650.0)
         # 2.4e-5 MW rounds to 0, and -9999 is unlimited
-        @test Tuple(lim[lim.zones .== "I-J", [:rating_lb, :rating_ub]][1, :]) == (-9999.0, 5172.0)
+        @test Tuple(lim[lim.zones .== "I-J", [:rating_lb, :rating_ub]][1, :]) == (-9999.0, 4350.0)
         @test Tuple(lim[lim.zones .== "K-J", [:rating_lb, :rating_ub]][1, :]) == (-175.0, 175.0)
+    end
+    @testset "or from another table on the same interfaces" begin
+        own = joinpath(dirname(run), "own")
+        quiet(() -> G.add_transmission(expansion, run, own; network, mga="Min",
+                                       interface_limits=joinpath(run, "config", "grid", "interfaceflow_limits.csv")))
+        l = limits(own)
+        @test Tuple(l[l.zones .== "E-G", [:rating_lb, :rating_ub]][1, :]) == (-2600.0, 4300.0)
+        other = joinpath(dirname(run), "other.csv")
+        write(other, "index,rating_lb,rating_ub,zones\n6,-1600,2300,E-G\n")
+        @test throws(() -> G.add_transmission(expansion, run, own; network, mga="Min", interface_limits=other),
+                     ArgumentError, "list different interfaces")
     end
     ext = interconnects(out)
     row(name, bus) = ext[(ext.name .== name) .& (ext.bus_id .== bus), :][1, :]
@@ -93,4 +102,5 @@ end
     a = G.parse_args(["build", "--genx", "g", "--run", "r", "--out", "o", "--transmission", "t", "--network", "n"],
                      G.cli_settings(; testing=true))["build"]
     @test (a["transmission"], a["network"]) == ("t", "n")
+    @test a["interface-limits"] == G.default_interface_limits()
 end

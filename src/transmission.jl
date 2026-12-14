@@ -2,6 +2,7 @@
 # is in the docstring of `add_transmission`.
 
 default_line_map() = joinpath(DATA, "genx_line_map.csv")
+default_interface_limits() = joinpath(DATA, "interface_limits_2030.csv")
 
 """Limits whose absolute value is this or more (MW) are unlimited in ACORN's interface table, where they appear as
 -9999."""
@@ -32,10 +33,17 @@ end
 
 """
     add_transmission(expansion, run, out; network=nothing, case_id=nothing, iteration=nothing, mga=nothing,
-                     line_map_path=default_line_map())
+                     interface_limits=default_interface_limits(), line_map_path=default_line_map())
 
-Write `out`'s config/grid/interfaceflow_limits.csv and external_interconnects.csv: the reference run's tables, with
-the new transmission of one GenX solution added to their limits.
+Write `out`'s config/grid/interfaceflow_limits.csv and external_interconnects.csv: the interface table
+`interface_limits` and the reference run's external_interconnects.csv, with the new transmission of one GenX solution
+added to their limits.
+
+`interface_limits` defaults to nygrid2sienna's 2030 limits (`data/interface_limits_2030.csv`), not the 2040 limits
+of ACORN's `test_run`: the 2040 table's E to G limit is 1,000 MW above the 2030 table's, which may stand for the same
+project as a GenX build. It must list the same interfaces (`index` and `zones`) as the reference run's
+interfaceflow_limits.csv, since the reference run's interfaceflow_mapping.csv defines them; pass the reference run's
+own table to start from its limits.
 
 `expansion` is read by `read_expansion` (a case directory, its network_expansion.csv, or an MGA combined table with
 the solution chosen by `case_id`, `iteration` and `mga`). `network` is GenX's Network.csv or the case directory that
@@ -54,15 +62,17 @@ Its `table` column is one of:
 - `none`: a line ACORN doesn't model (inside PJM, Hydro-Québec to ISO-NE, IESO to Hydro-Québec).
 
 New capacity is rounded to 0.1 MW, which sets the solver's values of 1e-5 MW and less to 0. A line that has new
-capacity but no row in the map raises an error. The limits always start from the reference run's tables, so building a
-run again doesn't add the builds twice. For the same reason `out` must differ from `run`: writing into the reference
-run would change the tables the next build starts from.
+capacity but no row in the map raises an error. The limits always start from `interface_limits` and the reference
+run's external_interconnects.csv, so building a run again doesn't add the builds twice. For the same reason `out` must
+differ from `run`: writing into the reference run would change the table the next build starts from.
 
 Also writes `out`/config/grid/transmission_expansion.csv: each line with new capacity (or a `total` row), the ACORN
 limit it changes and by how much (MW, the change in the upper limit).
 """
 function add_transmission(expansion::AbstractString, run::AbstractString, out::AbstractString; network=nothing,
-                          case_id=nothing, iteration=nothing, mga=nothing, line_map_path=default_line_map())
+                          case_id=nothing, iteration=nothing, mga=nothing,
+                          interface_limits::AbstractString=default_interface_limits(),
+                          line_map_path=default_line_map())
     if network === nothing
         isdir(expansion) || throw(ArgumentError("network (GenX's Network.csv or its case directory) is needed when " *
                                                 "the expansion table isn't a case directory"))
@@ -78,9 +88,15 @@ function add_transmission(expansion::AbstractString, run::AbstractString, out::A
     linemap = read_table(line_map_path; types=Dict("target" => String, "how" => String, "note" => String))
 
     ref = joinpath(run, "config", "grid")
-    lim = read_table(joinpath(ref, "interfaceflow_limits.csv"))
-    "zones" in names(lim) || throw(ArgumentError("$(joinpath(ref, "interfaceflow_limits.csv")) has no zones " *
-                                                 "column to find the interfaces by"))
+    reflim = read_table(joinpath(ref, "interfaceflow_limits.csv"))
+    lim = read_table(interface_limits)
+    for (t, file) in ((reflim, joinpath(ref, "interfaceflow_limits.csv")), (lim, interface_limits))
+        "zones" in names(t) || throw(ArgumentError("$file has no zones column to find the interfaces by"))
+    end
+    labels(t) = [(Int(i), String(strip(pystr(z)))) for (i, z) in zip(t.index, t.zones)]
+    labels(lim) == labels(reflim) ||
+        throw(ArgumentError("$interface_limits and $(joinpath(ref, "interfaceflow_limits.csv")) list different " *
+                            "interfaces (index and zones)"))
     ext = read_table(joinpath(ref, "external_interconnects.csv"))
     lb, ub = Float64.(lim.rating_lb), Float64.(lim.rating_ub)
     lo, hi = Float64.(ext.if_min_mw), Float64.(ext.if_max_mw)

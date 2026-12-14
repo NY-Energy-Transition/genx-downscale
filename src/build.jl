@@ -16,7 +16,8 @@ written_rows(pool, group, mw) = DataFrame(pool=collect(String, pool), group=fill
     build_run(genx, run, out; cpa_path=nothing, case_id=nothing, iteration=nothing, mga=nothing, gas_scale=1.0,
               gas_method="oldest_first", seed=0, fuel_prices=nothing, pre_retire=nothing, split_combined=false,
               hydrogen_heat_rate=HYDROGEN_HEAT_RATE, hydrogen_fuel_price=HYDROGEN_FUEL_PRICE, nuclear_bus=nothing,
-              within_zone="load", transmission=nothing, network=nothing)
+              within_zone="load", transmission=nothing, network=nothing,
+              interface_limits=default_interface_limits())
 
 Write an ACORN run's config/gen/ from one GenX solution: every generator and storage file.
 
@@ -28,9 +29,9 @@ hydro capacity.
 
 `transmission` is GenX's network_expansion.csv, its case directory, or an MGA study's combined_network_expansion
 table (read with the same `case_id`, `iteration` and `mga`). When it is given, `add_transmission` adds the solution's
-transmission builds to the reference run's interface and interconnect limits and writes them to <out>/config/grid/.
-`network` is GenX's Network.csv or its case directory, needed when `transmission` is a file rather than a case
-directory.
+transmission builds to the interface limits `interface_limits` (by default nygrid2sienna's 2030 limits) and the
+reference run's interconnect limits, and writes them to <out>/config/grid/. `network` is GenX's Network.csv or its
+case directory, needed when `transmission` is a file rather than a case directory.
 
 Writes to <out>/config/gen/:
 - thermal_config.csv (with `build_gas`'s _matching.csv and _retired.csv), nuclear_config.csv, hydrogen_config.csv,
@@ -53,11 +54,13 @@ function build_run(genx::AbstractString, run::AbstractString, out::AbstractStrin
                    iteration=nothing, mga=nothing, gas_scale::Real=1.0, gas_method::AbstractString="oldest_first",
                    seed::Integer=0, fuel_prices=nothing, pre_retire=nothing, split_combined::Bool=false,
                    hydrogen_heat_rate=HYDROGEN_HEAT_RATE, hydrogen_fuel_price::Real=HYDROGEN_FUEL_PRICE,
-                   nuclear_bus=nothing, within_zone::AbstractString="load", transmission=nothing, network=nothing)
+                   nuclear_bus=nothing, within_zone::AbstractString="load", transmission=nothing, network=nothing,
+                   interface_limits::AbstractString=default_interface_limits())
     gen = joinpath(out, "config", "gen")
     mkpath(gen)
     realpath(out) == realpath(run) || copy_reference(run, out)
-    transmission === nothing || add_transmission(transmission, run, out; network, case_id, iteration, mga)
+    transmission === nothing ||
+        add_transmission(transmission, run, out; network, case_id, iteration, mga, interface_limits)
     ref = joinpath(run, "config", "gen")
     cap = read_capacity(genx; case_id, iteration, mga)
     buses = read_buses(run)

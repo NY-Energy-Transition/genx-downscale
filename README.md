@@ -99,7 +99,7 @@ a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
 | `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
-| `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch (`IF_13`, ±175 MW); the limits `build --transmission` adds GenX's builds to | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
+| `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
 
 `src/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright notice, and lists
 the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
@@ -195,13 +195,14 @@ for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources st
 Without `--transmission`, a run keeps the reference run's interface and interconnect limits (in `test_run`,
 nygrid2sienna's 2040 interface limits). With it, `build` adds the solution's transmission builds to nygrid2sienna's
 2030 interface limits (`src/data/interface_limits_2030.csv`, or another table on the same interfaces with
-`--interface-limits`) and the reference run's interconnect limits. The 2040 table's E to G limit is 1,000 MW above the
-2030 table's and may stand for the same project as a GenX build. Each line's new capacity widens the interfaces it
-crosses, or its interconnect, in both directions (the rules are in `add_transmission`'s docstring, the line map in
-`src/data/genx_line_map.csv`). For the least-cost solution, pass `--transmission <GenX case dir>`; for an MGA
-solution, pass `--transmission <study>/MGA_Combined_Results/combined_network_expansion_multIter_p3.csv --network <GenX
-case dir>` with the same `--mga` and `--iter` as `--genx`. The run's `config/grid/transmission_expansion.csv` lists
-the limits changed.
+`--interface-limits`) and the reference run's interconnect limits. `build` starts from the 2030 limits because the
+2040 table's E to G limit is 1,000 MW above the 2030 table's, which may represent the line GenX can build from C&E to
+G-I (up to 1,000 MW in inputs_p3's `Network.csv`); adding that build to the 2040 limits would count it twice. Each
+line's new capacity widens the interfaces it crosses, or its interconnect, in both directions (the rules are in
+`add_transmission`'s docstring, the line map in `src/data/genx_line_map.csv`). For the least-cost solution, pass
+`--transmission <GenX case dir>`; for an MGA solution, pass `--transmission
+<study>/MGA_Combined_Results/combined_network_expansion_multIter_p3.csv --network <GenX case dir>` with the same
+`--mga` and `--iter` as `--genx`. The run's `config/grid/transmission_expansion.csv` lists the limits changed.
 
 For ACORN's `"neighbors": "nodes"` option, `neighbors` writes the run's `config/neighbors/` from GenX's neighbor zones.
 The command below takes them from the least-cost solution in an MGA study's combined table; `--mga Min --iter 7` would

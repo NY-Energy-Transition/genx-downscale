@@ -39,11 +39,11 @@ Write `out`'s config/grid/interfaceflow_limits.csv and external_interconnects.cs
 `interface_limits` and the reference run's external_interconnects.csv, with the new transmission of one GenX solution
 added to their limits.
 
-`interface_limits` defaults to nygrid2sienna's 2030 limits (`data/interface_limits_2030.csv`), not the 2040 limits
-of ACORN's `test_run`: the 2040 table's E to G limit is 1,000 MW above the 2030 table's, which may stand for the same
-project as a GenX build. It must list the same interfaces (`index` and `zones`) as the reference run's
-interfaceflow_limits.csv, since the reference run's interfaceflow_mapping.csv defines them; pass the reference run's
-own table to start from its limits.
+`interface_limits` defaults to nygrid2sienna's 2030 limits (`data/interface_limits_2030.csv`), not the 2040 limits of
+ACORN's `test_run`: the 2040 table's E to G limit is 1,000 MW above the 2030 table's, and that increase may represent
+the line GenX can build from C&E to G-I, which adding a build to the 2040 limits would count twice. It must list the
+same interfaces (`index` and `zones`) as the reference run's interfaceflow_limits.csv, since the reference run's
+interfaceflow_mapping.csv defines them; pass the reference run's own table to start from its limits.
 
 `expansion` is read by `read_expansion` (a case directory, its network_expansion.csv, or an MGA combined table with
 the solution chosen by `case_id`, `iteration` and `mga`). `network` is GenX's Network.csv or the case directory that

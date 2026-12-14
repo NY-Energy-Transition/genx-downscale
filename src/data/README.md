@@ -1,9 +1,8 @@
 Reference data for the package's functions (files in `src/`).
 
 - `existing_thermal_fleet.csv`: `Data/clcpa2040/config/thermal_config.csv` from NatLabRockies/nygrid2sienna (commit
-  cbf9ca0; BSD 3-Clause, Copyright (c) 2018, 2023 Alliance for Sustainable Energy, LLC and The Regents of the
-  University of California): the 227 existing NY thermal units with heat rates, ramps and buses of the reduced
-  NYgrid network that ACORN uses. Used by `gas.jl`.
+  cbf9ca0; BSD 3-Clause, Copyright (c) 2025 Alliance for Sustainable Energy, LLC): the 227 existing NY thermal units
+  with heat rates, ramps and buses of the reduced NYgrid network that ACORN uses. Used by `gas.jl`.
 - `retired_generators_2025.csv`: PTIDs nygrid2sienna marks unavailable in its 2040 cases (same source). Optional
   input to `gas --pre-retire`.
 - `goldbook_2026_in_service.csv`: zone, PTID, station-unit name and in-service date of the 688 units read from Table

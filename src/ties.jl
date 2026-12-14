@@ -155,8 +155,10 @@ every hour instead, for sensitivity runs (GenX has no line for PJM_HTP_VFT, so i
 Load used for matching. GenX's Demand_data is New York net load (distributed PV is netted out). The ACORN load is built
 as FULL_SIMULATION.jl builds it: sum over components of scaling x zone series (participation factors sum to 1 in each
 zone), minus distributed PV and small hydro. Each is divided by a reference peak: GenX by its own annual peak, ACORN by
-`norm_peak` (use the median annual net-load peak of the historical years, the same constant for every climate, so that
-a warmer year's days match GenX's higher-load days).
+`norm_peak`: the median annual peak of the historical years' load, the same constant for every climate and every run,
+so that a warmer year's days match GenX's higher-load days. The peak is taken from the gross load (not net of
+distributed PV or small hydro), which doesn't depend on a run's distributed PV. New York's annual peaks fall on winter
+evenings, so the two differ little: 47,316 MW gross against 46,976 MW net for the least-cost run over 1982-2019.
 
 Time zones. GenX hours are local standard time (its NY demand bottoms out at hour 4); ACORN's are UTC. ACORN's load is
 shifted by `offset` (GenX local time minus UTC, default -5) before matching, and the caps shifted back. The hour of

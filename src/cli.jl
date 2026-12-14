@@ -200,7 +200,7 @@ function cli_settings(; testing::Bool=false)
             help = "year label in output names (default --year)"
         "--norm-peak"
             arg_type = Float64
-            help = "reference NY net-load peak, MW (median historical annual peak)"
+            help = "reference NY load peak, MW (median annual peak of the historical years' gross load)"
         "--genx-utc-offset"
             arg_type = Int
             default = -5

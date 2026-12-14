@@ -1,5 +1,5 @@
-# The command line: julia --project=. -m GenXTools <command> --help for each command's options. The options keep the
-# names they had in the Python package (python -m genx_tools.<command>).
+# The command line: julia --project=. -m GenXTools <command> --help for each command's options. The options of the
+# commands that come from the Python package keep the names they had there (python -m genx_tools.<command>).
 
 const GENX_HELP = "GenX case directory (results/capacity.csv) or an MGA combined capacity table"
 
@@ -10,7 +10,17 @@ function key_value(text::AbstractString, parse_value)
     return String(parts[1]) => parse_value(parts[2])
 end
 
-"""The MGA options shared by build and gas."""
+"""The range of years in `text`, given as "first-last" or as one year."""
+function year_range(text::AbstractString)
+    m = match(r"^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$", text)
+    m === nothing && throw(ArgumentError("expected years as FIRST-LAST, got $text"))
+    first_year = parse(Int, m[1])
+    last_year = m[2] === nothing ? first_year : parse(Int, m[2])
+    last_year >= first_year || throw(ArgumentError("the last year comes before the first in $text"))
+    return first_year:last_year
+end
+
+"""The MGA options shared by build, gas and neighbors."""
 function add_mga_options!(s::ArgParseSettings)
     @add_arg_table! s begin
         "--case-id"
@@ -47,10 +57,14 @@ function cli_settings(; testing::Bool=false)
         "goldbook"
             help = "in-service dates of NY generators from the text of NYISO's Gold Book (pdftotext -layout)"
             action = :command
+        "neighbors"
+            help = "write a run's config/neighbors/: ISO-NE, PJM and IESO as load and generators on their external " *
+                   "buses"
+            action = :command
     end
 
     for (cmd, f) in [("build", "build_run"), ("gas", "build_gas"), ("series", "borrow_series"), ("ties", "build_ties"),
-                     ("goldbook", "write_goldbook")]
+                     ("goldbook", "write_goldbook"), ("neighbors", "build_neighbors")]
         s[cmd].description = "The method, inputs and outputs are in the docstring of GenXTools.$f (in the Julia " *
                              "REPL, `using GenXTools` and then `?GenXTools.$f`)."
     end
@@ -211,6 +225,27 @@ function cli_settings(; testing::Bool=false)
         "--out"
             required = true
     end
+
+    @add_arg_table! s["neighbors"] begin
+        "--genx"
+            required = true
+            help = GENX_HELP * " (the least-cost solution, MGA = Results, unless --mga or --case-id is given)"
+    end
+    add_mga_options!(s["neighbors"])
+    @add_arg_table! s["neighbors"] begin
+        "--run"
+            required = true
+            help = "ACORN run directory (config/grid/ and simulation.json), such as one written by build; writes " *
+                   "its config/neighbors/"
+        "--load-dir"
+            required = true
+            help = "New York's load series (load_baseline_<year>.csv, load_resstock_<year>.csv, " *
+                   "load_comstock_<year>.csv), for the monthly factors"
+        "--years"
+            required = true
+            help = "years of the load series for the monthly factors, as first-last or one year (e.g. 1982-2019 " *
+                   "or 1983)"
+    end
     return s
 end
 
@@ -240,6 +275,9 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
                    window=a["window-days"], fixed=Dict(key_value(x, v -> parse(Float64, v)) for x in a["fixed-cap"]))
     elseif cmd == "goldbook"
         write_goldbook(a["text"], a["out"])
+    elseif cmd == "neighbors"
+        build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
+                        load_dir=a["load-dir"], years=year_range(a["years"]))
     end
     return 0
 end

@@ -98,8 +98,8 @@ a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 | `goldbook_ptid_aliases.csv` | PTIDs in `existing_thermal_fleet.csv` whose plants the 2026 Gold Book lists under other PTIDs, each mapped to the PTID of the plant's first unit | the 2026 Gold Book |
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source or, for the PJM ties that GenX's network lacks (HTP, Linden VFT and Ramapo), the Source's fixed import and export limits (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study; the fixed limits follow Vivek Srikrishnan's decision of 2026-12-14 (`docs/design.md`) |
-| `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
-| `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
+| `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to, or, for CHPE and the line from PJM_East to PJM_Rest, the limit GenX's total capacity sets (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
+| `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW) and its interface between PJM_East and PJM_Rest as `IF_14` (GenX's existing ±9,980 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
 | `offshore_sites.csv` | the offshore wind projects whose points of interconnection are in zone J or K and that have a contract or are operating: BOEM lease, lease-area centroid, ACORN bus of the point of interconnection and capacity (used by `build` to place offshore wind) | written for this package from BOEM's lease, phase-area and cable-interconnection GIS layers (public domain) and NYSERDA's, Ørsted's and Equinor's announcements; `src/data/README.md` lists them |
 
 `src/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright notice, and lists
@@ -214,7 +214,9 @@ nygrid2sienna's 2040 interface limits). With it, `build` adds the solution's tra
 2040 table's E to G limit is 1,000 MW above the 2030 table's, which may represent the line GenX can build from C&E to
 G-I (up to 1,000 MW in inputs_p3's `Network.csv`); adding that build to the 2040 limits would count it twice. Each
 line's new capacity widens the interfaces it crosses, or its interconnect, in both directions (the rules are in
-`add_transmission`'s docstring, the line map in `src/data/genx_line_map.csv`). For the least-cost solution, pass
+`add_transmission`'s docstring, the line map in `src/data/genx_line_map.csv`). GenX's line from PJM_East to PJM_Rest
+instead sets ACORN's interface between them (`IF_14`, `PJM_East-PJM_Rest`) to its existing plus new capacity, 10,778
+MW in the least-cost solution. For the least-cost solution, pass
 `--transmission <GenX case dir>`; for an MGA solution, pass `--transmission
 <study>/MGA_Combined_Results/combined_network_expansion_multIter_p3.csv --network <GenX case dir>` with the same
 `--mga` and `--iter` as `--genx`. The run's `config/grid/transmission_expansion.csv` lists the limits changed.
@@ -229,8 +231,12 @@ julia --project=. -m GenXTools neighbors --genx <study>/MGA_Combined_Results/com
     --run <ACORN.jl>/runs/<run> --load-dir <load series dir> --years 1982-2019
 ```
 
-Set `"neighbors"` to `"nodes"` and `"zonal_shedding"` to `true` in the run's `simulation.json`. ACORN also reads the
-neighbors' hourly load (`neighbor_load_<year>.csv`) and capacity factors (`neighbor_wind_<year>.csv`,
+The regions are ISONE, PJM_East, PJM_Rest and IESO: GenX's PJM_East and PJM_Rest zones stay apart, on ACORN's buses
+124 and 125 (PJM_East) and 132, 134 and 138 (PJM_Rest). The run's `bus_config.csv` must give each external bus its
+region as its zone, as ACORN.jl's `test_run` does since PJM was split; `neighbors` stops with an error otherwise. Set
+`"neighbors"` to `"nodes"` and `"zonal_shedding"` to `true` in the run's `simulation.json`. ACORN also reads the
+neighbors' hourly load (`neighbor_load_<year>.csv`, with columns ISONE, PJM_East, PJM_Rest and IESO, such as
+ny-load-model's release `data-2026-12-14` holds) and capacity factors (`neighbor_wind_<year>.csv`,
 `neighbor_solar_<year>.csv`, `neighbor_hydro_<year>.csv`) from `TIMESERIES_DIR`; this package does not write them.
 
 To replace only a run's gas fleet, run `gas` on its own; it writes `thermal_config.csv` and its two reports. Each
@@ -320,7 +326,7 @@ There is no documentation site. The code is in `src/`:
 | `series.jl` | `borrow_series` | stand-in `wind_<year>.csv` and `solar_<year>.csv` for a new run, copied from the nearest reference units |
 | `ties.jl` | `build_ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
 | `transmission.jl` | `add_transmission`, `read_expansion` | a run's `config/grid/interfaceflow_limits.csv` and `external_interconnects.csv` with a GenX solution's transmission builds added, and `transmission_expansion.csv` |
-| `neighbors.jl` | `build_neighbors` | a run's `config/neighbors/`: the load shares of ISO-NE's, PJM's and IESO's external buses, monthly load factors, and the regions' thermal, wind and solar, hydro and storage units |
+| `neighbors.jl` | `build_neighbors` | a run's `config/neighbors/`: the load shares of the external buses of ISO-NE, PJM_East, PJM_Rest and IESO, monthly load factors, and the regions' thermal, wind and solar, hydro and storage units |
 | `genx.jl` | `read_capacity` | (reader) one table of NY resources with class and capacity |
 | `zones.jl` | | (constants) GenX zones and the NYISO zones each covers |
 | `goldbook.jl` | `write_goldbook` | `goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |

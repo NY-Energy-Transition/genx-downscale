@@ -41,12 +41,16 @@ interconnects(out) = G.read_table(joinpath(out, "config", "grid", "external_inte
     report = quiet(() -> G.add_transmission(expansion, run, out; network, mga="Min"))
     lim = limits(out)
     @testset "interfaces widen both ways from the 2030 limits, unlimited bounds stay" begin
-        @test nrow(lim) == 13
+        @test nrow(lim) == 14
         @test Tuple(lim[lim.zones .== "E-G", [:rating_lb, :rating_ub]][1, :]) == (-2600.0, 3300.0)
         @test Tuple(lim[lim.zones .== "E-F+E-G", [:rating_lb, :rating_ub]][1, :]) == (-4400.0, 6650.0)
         # 2.4e-5 MW rounds to 0, and -9999 is unlimited
         @test Tuple(lim[lim.zones .== "I-J", [:rating_lb, :rating_ub]][1, :]) == (-9999.0, 4350.0)
         @test Tuple(lim[lim.zones .== "K-J", [:rating_lb, :rating_ub]][1, :]) == (-175.0, 175.0)
+    end
+    @testset "PJM_East to PJM_Rest: GenX's existing plus new capacity" begin
+        @test Tuple(lim[lim.zones .== "PJM_East-PJM_Rest", [:index, :rating_lb, :rating_ub]][1, :]) ==
+              (14, -10778.0, 10778.0)
     end
     @testset "or from another table on the same interfaces" begin
         own = joinpath(dirname(run), "own")
@@ -73,7 +77,8 @@ interconnects(out) = G.read_table(joinpath(out, "config", "grid", "external_inte
     @testset "the report lists each limit a built line reaches" begin
         @test sort(unique(report.line)) == [6, 10, 16, 17, 20]
         @test nrow(report) == 7                       # line 6 reaches two PJM rows and line 10 two interfaces
-        @test only(report[report.line .== 17, :table]) == "none"
+        @test only(report[report.line .== 17, :table]) == "interface"
+        @test only(report[report.line .== 17, :change_mw]) == 798.0
         @test only(report[report.line .== 20, :change_mw]) == 0.0
         @test isfile(joinpath(out, "config", "grid", "transmission_expansion.csv"))
     end
@@ -88,6 +93,8 @@ interconnects(out) = G.read_table(joinpath(out, "config", "grid", "external_inte
         quiet(() -> G.add_transmission(expansion, run, maxout; network, mga="Max", line_map_path=map_))
         x = interconnects(maxout)
         @test x[x.name .== "HQ_J", :if_max_mw] == [0.0]
+        l = limits(maxout)                                  # and no build keeps GenX's existing capacity
+        @test Tuple(l[l.zones .== "PJM_East-PJM_Rest", [:rating_lb, :rating_ub]][1, :]) == (-9980.0, 9980.0)
     end
     @testset "errors" begin
         @test throws(() -> G.add_transmission(expansion, run, joinpath(dirname(run), "e"); network, mga="Max"),

@@ -1,13 +1,13 @@
 # Neighbor load and generators on a small synthetic GenX table, grid and set of load series.
 
 # AC branches (from, to, rating_A, status). Tie ratings (MW) by bus: ISO-NE 21: 200 (a link), 29: 200, 35: 600; IESO
-# 100: none, 102: 300, 103: 100; PJM 124: 800 (with a link), 125: 100 (a link), 132: none, 134: 100, 138: 0. The
-# branch between two external buses and the one out of service do not count.
+# 100: none, 102: 300, 103: 100; PJM_East 124: 800 (with a link), 125: 100 (a link); PJM_Rest 132: none, 134: 100,
+# 138: 0. The branch between two external buses and the one out of service do not count.
 const NB_BRANCHES = [(29, 37, 200, 1), (35, 73, 600, 1), (54, 102, 300, 1), (54, 103, 100, 1), (100, 103, 500, 1),
                      (75, 124, 300, 1), (124, 73, 900, 0), (66, 134, 100, 1), (67, 138, 0, 1), (37, 54, 1000, 1)]
 const NB_LINKS = [("CSC", 21, 80, 200), ("Neptune", 124, 79, 500), ("HTP", 125, 81, 100)]
 const NB_SHARES = [("ISONE", 21, 0.2), ("ISONE", 29, 0.2), ("ISONE", 35, 0.6), ("IESO", 102, 0.75),
-                   ("IESO", 103, 0.25), ("PJM", 124, 0.8), ("PJM", 125, 0.1), ("PJM", 134, 0.1)]
+                   ("IESO", 103, 0.25), ("PJM_East", 124, 8 / 9), ("PJM_East", 125, 1 / 9), ("PJM_Rest", 134, 1.0)]
 # (resource, GenX zone, EndCap, EndEnergyCap) of the least-cost solution
 const NB_RESULTS = [("NENG_Rest_naturalgas_hframe_cc_moderate_0", 1, 1000.0, 0.0),
                     ("NENG_Rest_offshorewind_class3_moderate_fixed_0_1", 1, 500.0, 0.0),
@@ -121,7 +121,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
               "region,bus_id,share\n" * join(["$r,$b,$s\n" for (r, b, s) in NB_SHARES])
 
         th = nb_read(run, "thermal_config.csv")
-        @test nrow(th) == 3 + 3 + 2 + 2                       # gas CC in ISO-NE, coal in PJM, nuclear and CT in IESO
+        @test nrow(th) == 3 + 2 + 2 + 2               # gas CC in ISO-NE, coal in PJM_East, nuclear and CT in IESO
         cc = nb_row(th, "ISONE_naturalgas_hframe_cc_moderate_0_35")
         @test (cc.UnitType, cc.FuelType, cc.HeatRateLM_1, cc.heat_rate, cc.COST_1) ==
               ("Combined Cycle", "Natural Gas", 6.4, 6.4, 0.0)
@@ -130,7 +130,9 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         bus = G.read_table(joinpath(DATA, "bus_config.csv"))
         b35 = bus[bus.busIdx .== 35, :]
         @test (cc.Latitude, cc.Longitude) == (only(b35.ycoord), only(b35.xcoord))
-        @test nb_row(th, "PJM_conventional_steam_coal_1_124").fuel_price_column == "coal_NY"
+        coal = nb_row(th, "PJM_East_conventional_steam_coal_1_124")
+        @test (coal.fuel_price_column, coal.region, coal.zone) == ("coal_NY", "PJM_East", "PJM_East")
+        @test coal.Pmax ≈ 8000 / 9
         @test nb_row(th, "IESO_naturalgas_fframe_ct_moderate_0_102").fuel_price_column == "NG_A2E"
         @test all(ismissing, th.fuel_price_column[th.FuelType .== "Uranium"])     # written empty
         nuclear = nb_row(th, "IESO_Nuclear_1_103")
@@ -138,9 +140,9 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
 
         rn = nb_read(run, "renewable_config.csv")
         @test Set(zip(rn.region, rn.kind, rn.technology)) ==
-              Set([("ISONE", "wind", "offshore_wind"), ("PJM", "solar", "utility_pv"),
-                   ("PJM", "solar", "distributed_pv"), ("IESO", "wind", "onshore_wind")])
-        @test nb_row(rn, "PJM_utilitypv_class1_moderate_0_m_primefarmland_0_124").Pmax ≈ 1600
+              Set([("ISONE", "wind", "offshore_wind"), ("PJM_Rest", "solar", "utility_pv"),
+                   ("PJM_Rest", "solar", "distributed_pv"), ("IESO", "wind", "onshore_wind")])
+        @test nb_row(rn, "PJM_Rest_utilitypv_class1_moderate_0_m_primefarmland_0_134").Pmax ≈ 2000
 
         hy = nb_read(run, "hydro_config.csv")
         @test nrow(hy) == 4 && all(==("IESO"), hy.region)
@@ -149,15 +151,18 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test occursin(",False,IESO\n", read(joinpath(out, "hydro_config.csv"), String))
 
         st = nb_read(run, "storage_config.csv")
-        battery = nb_row(st, "PJM_battery_moderate_0_124")              # PJM_East and PJM_Rest summed
-        @test battery.EndCap ≈ 0.8 * 400 && battery.EndEnergyCap ≈ 0.8 * 1600
-        pumped = nb_row(st, "PJM_hydroelectric_pumped_storage_1_125")
+        east = nb_row(st, "PJM_East_battery_moderate_0_124")            # PJM_East's and PJM_Rest's apart
+        @test east.EndCap ≈ 800 / 9 && east.EndEnergyCap ≈ 3200 / 9
+        rest = nb_row(st, "PJM_Rest_battery_moderate_0_134")
+        @test (rest.EndCap, rest.EndEnergyCap, rest.region) == (300.0, 1200.0, "PJM_Rest")
+        pumped = nb_row(st, "PJM_Rest_hydroelectric_pumped_storage_1_134")
         @test pumped.EndEnergyCap ≈ 8 * pumped.EndCap                  # GenX gives no energy: 8 hours
         ieso = nb_row(st, "IESO_batteries_1_102")
         @test ieso.EndEnergyCap ≈ 4 * ieso.EndCap                      # and 4 hours for a battery
         names_written = vcat(th.Name, rn.Name, hy.Name, st.Name)
         @test !any(n -> occursin("NY_Z", n) || occursin("HQ", n) || startswith(n, "ISONE_battery"), names_written)
         @test !any(n -> occursin("_100", n) || occursin("_132", n) || occursin("_138", n), names_written)
+        @test !any(n -> startswith(n, "PJM_East") && !endswith(n, r"_12[45]"), names_written)  # East on its own buses
 
         f = nb_read(run, "monthly_factors.csv")
         @test f.month == 1:12
@@ -184,6 +189,20 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test throws(() -> build_neighbors(fx2.table, run2; mga="Min", iteration=7, load_dir=fx2.load_dir,
                                            years=2001:2002), ArgumentError, "matches 0 solutions")
         @test_throws Exception build_neighbors(fx2.table, run2; load_dir=fx2.load_dir, years=[2003])  # no series
+    end
+
+    @testset "regions: PJM_East and PJM_Rest, each with its buses and gas column" begin
+        regions = first.(G.NEIGHBOR_BUSES)
+        @test Set(values(G.NEIGHBOR_ZONES)) == Set(regions) == Set(keys(G.NEIGHBOR_GAS_COLUMN))
+        @test (G.NEIGHBOR_ZONES[10], G.NEIGHBOR_ZONES[11]) == ("PJM_East", "PJM_Rest")
+        @test Dict(G.NEIGHBOR_BUSES)["PJM_East"] == [124, 125] && Dict(G.NEIGHBOR_BUSES)["PJM_Rest"] == [132, 134, 138]
+        # a run whose buses are still in zone PJM
+        fx4 = neighbor_fixture(scratch())
+        run4 = only(fx4.runs)
+        busfile = joinpath(run4, "config", "grid", "bus_config.csv")
+        write(busfile, replace(read(busfile, String), ",PJM_East" => ",PJM", ",PJM_Rest" => ",PJM"))
+        @test throws(() -> build_neighbors(fx4.table, run4; load_dir=fx4.load_dir, years=[2001]), ArgumentError,
+                     "bus 124's zone is PJM, not PJM_East")
     end
 
     @testset "command line" begin

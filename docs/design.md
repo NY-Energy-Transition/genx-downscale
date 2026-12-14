@@ -255,6 +255,12 @@ GenX left unchanged (StartCap = EndCap).
     660 MW, plus the 53 MW it builds from K to PJM_East). With these limits, ACORN's PJM Sources can import up to 3,865
     MW in an hour and export up to 2,950 MW (weather year 2012, with Neptune at its static 660 MW). So ACORN can import
     2,102 MW more from PJM than GenX planned with, all of it on the three ties that GenX's network lacks.
+- PJM_East and PJM_Rest (decision of 2026-12-14): `neighbors` keeps GenX's two PJM zones apart, as the regions
+  PJM_East (ACORN's buses 124 and 125) and PJM_Rest (132, 134 and 138), where it had summed them as PJM. Juniata (bus
+  132) has no tie to New York, so its share of PJM_Rest's load and capacity is 0. Both regions' gas units take the
+  NG_A2E price, as PJM's did. GenX's line from PJM_East to PJM_Rest (9,980 MW existing) sets ACORN's interface between
+  the two regions (`IF_14`, the six branches between their buses) to its existing plus new capacity; the least-cost
+  solution and all 61 rows of inputs_p3's MGA expansion table build 798 MW, for 10,778 MW.
 
 ## Port to Julia (2026-12-13)
 

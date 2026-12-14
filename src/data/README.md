@@ -27,12 +27,13 @@ Reference data for the package's functions (files in `src/`).
   Linden VFT share ACORN's Source at bus 81, which imports up to 1,230 MW and exports up to 315 MW.
 - `genx_line_map.csv`: for each line of GenX's `Network.csv` in the inputs_p3 base study, the ACORN interface (by
   the `zones` label of nygrid2sienna's table) or interconnect Source that its new capacity widens, or `none` for a line
-  ACORN doesn't model; for `transmission.jl`. The PJM shares are `genx_tie_map.csv`'s. Check it before using another
-  GenX network.
+  ACORN doesn't model; for `transmission.jl`. The PJM shares are `genx_tie_map.csv`'s. Two rows set a limit to GenX's
+  existing plus new capacity (`how` = `total`): CHPE's interconnect and ACORN's interface between PJM_East and
+  PJM_Rest. Check it before using another GenX network.
 - `interface_limits_2030.csv`: `Data/clcpa2040/config/interfaceflow_limits_2030.csv` from nygrid2sienna (same
   source and license as `existing_thermal_fleet.csv`), interfaces 1 to 12, in ACORN's columns (`index`, `rating_lb`,
-  `rating_ub`, `zones`), with ACORN's interface 13 (its K-J branch, ±175 MW) added. `transmission.jl` adds GenX's
-  builds to these limits.
+  `rating_ub`, `zones`), with ACORN's interfaces 13 (its K-J branch, ±175 MW) and 14 (between PJM_East and PJM_Rest,
+  at GenX's existing 9,980 MW) added. `transmission.jl` adds GenX's builds to these limits.
 - `existing_nuclear.csv`: the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2) as
   ACORN's `runs/test_run/config/gen/nuclear_config.csv` has them (commit f1d2d07 of NY-Energy-Transition/ACORN.jl),
   with each unit's PTID added from `goldbook_2026_in_service.csv`. `siting.jl` retires them oldest first, by their

@@ -43,7 +43,9 @@ added to their limits.
 ACORN's `test_run`: the 2040 table's E to G limit is 1,000 MW above the 2030 table's, and that increase may represent
 the line GenX can build from C&E to G-I, which adding a build to the 2040 limits would count twice. It must list the
 same interfaces (`index` and `zones`) as the reference run's interfaceflow_limits.csv, since the reference run's
-interfaceflow_mapping.csv defines them; pass the reference run's own table to start from its limits.
+interfaceflow_mapping.csv defines them; pass the reference run's own table to start from its limits. The default table
+also has ACORN's interface 14, `PJM_East-PJM_Rest`, at GenX's existing 9,980 MW; the line map sets it from GenX's
+line PJM_East_to_PJM_Rest in every build.
 
 `expansion` is read by `read_expansion` (a case directory, its network_expansion.csv, or an MGA combined table with
 the solution chosen by `case_id`, `iteration` and `mga`). `network` is GenX's Network.csv or the case directory that
@@ -51,15 +53,18 @@ holds it; it defaults to `expansion` when that is a case directory.
 
 `line_map_path` (default `data/genx_line_map.csv`) says where each GenX line goes, one row per ACORN limit it changes.
 Its `table` column is one of:
-- `interface`: an interface of interfaceflow_limits.csv; `target` is the interface's `zones` label (nygrid2sienna's
-  table, ACORN's default). The line's new capacity times `share` widens both of the interface's limits; a limit whose
-  absolute value is 9,999 MW or more stays as it is (unlimited).
+- `interface` with `how` = `add`: an interface of interfaceflow_limits.csv; `target` is the interface's `zones` label
+  (nygrid2sienna's table, ACORN's default). The line's new capacity times `share` widens both of the interface's
+  limits; a limit whose absolute value is 9,999 MW or more stays as it is (unlimited).
+- `interface` with `how` = `total`: the interface's limits are set to ± `share` times GenX's existing plus new
+  capacity. This is for the line from PJM_East to PJM_Rest, whose limit in ACORN is the interface `PJM_East-PJM_Rest`
+  on the branches between the two regions' external buses.
 - `interconnect` with `how` = `add`: an interconnect row of external_interconnects.csv; `target` is its Source name
   (Source_<name>_<bus_id>, as in `sources`). The line's new capacity times `share` widens both of its limits. The new
   capacity of GenX's two lines to PJM_Rest is split over the two western PJM rows in the shares of `genx_tie_map.csv`.
 - `interconnect` with `how` = `total`: the row's limits are set to ± `share` times GenX's existing plus new capacity.
   This is for CHPE, which GenX has at 0 MW existing and builds, and which ACORN's HQ_J interconnect already includes.
-- `none`: a line ACORN doesn't model (inside PJM, Hydro-Québec to ISO-NE, IESO to Hydro-Québec).
+- `none`: a line ACORN doesn't model (Hydro-Québec to ISO-NE, IESO to Hydro-Québec).
 
 New capacity is rounded to 0.1 MW, which sets the solver's values of 1e-5 MW and less to 0. A line that has new
 capacity but no row in the map raises an error. The limits always start from `interface_limits` and the reference
@@ -116,11 +121,18 @@ function add_transmission(expansion::AbstractString, run::AbstractString, out::A
             (mw > 0 || how == "total") || continue
             change = 0.0
             if m.table == "interface"
-                how == "add" || throw(ArgumentError("$line_map_path: an interface takes how = add, not $how"))
                 i = lookup(interface, m.target, "interfaceflow_limits.csv's zones")
-                change = abs(ub[i]) < UNLIMITED_MW ? m.share * mw : 0.0
-                ub[i] += change
-                abs(lb[i]) < UNLIMITED_MW && (lb[i] -= m.share * mw)
+                if how == "add"
+                    change = abs(ub[i]) < UNLIMITED_MW ? m.share * mw : 0.0
+                    ub[i] += change
+                    abs(lb[i]) < UNLIMITED_MW && (lb[i] -= m.share * mw)
+                elseif how == "total"
+                    cap = m.share * (r.existing_mw + mw)
+                    change = cap - ub[i]
+                    ub[i], lb[i] = cap, 0.0 - cap
+                else
+                    throw(ArgumentError("$line_map_path: unknown how $how for $(r.path)"))
+                end
             elseif m.table == "interconnect"
                 i = lookup(source, m.target, "external_interconnects.csv")
                 if how == "add"

@@ -2,14 +2,19 @@
 # method is in the docstring of `build_neighbors`.
 
 """
-The region of each GenX neighbor zone: NENG_Rest (1) is ISONE, PJM_East (10) and PJM_Rest (11) are PJM, and IESO (13)
-is IESO.
+The region of each GenX neighbor zone: NENG_Rest (1) is ISONE, PJM_East (10) and PJM_Rest (11) keep their names, and
+IESO (13) is IESO.
 """
-const NEIGHBOR_ZONES = Dict(1 => "ISONE", 10 => "PJM", 11 => "PJM", 13 => "IESO")
-"""Each region's external buses in ACORN's network, in the order the files list them."""
-const NEIGHBOR_BUSES = ["ISONE" => [21, 29, 35], "IESO" => [100, 102, 103], "PJM" => [124, 125, 132, 134, 138]]
+const NEIGHBOR_ZONES = Dict(1 => "ISONE", 10 => "PJM_East", 11 => "PJM_Rest", 13 => "IESO")
+"""
+Each region's external buses in ACORN's network, in the order the files list them; a bus's zone in bus_config.csv is
+its region. PJM_East has Branchburg (124) and Linden (125), and PJM_Rest Juniata (132), Homer City (134) and East
+Towanda (138).
+"""
+const NEIGHBOR_BUSES = ["ISONE" => [21, 29, 35], "IESO" => [100, 102, 103], "PJM_East" => [124, 125],
+                        "PJM_Rest" => [132, 134, 138]]
 """The column of ACORN's weekly fuel prices used for each region's gas units."""
-const NEIGHBOR_GAS_COLUMN = Dict("ISONE" => "NG_K", "PJM" => "NG_A2E", "IESO" => "NG_A2E")
+const NEIGHBOR_GAS_COLUMN = Dict("ISONE" => "NG_K", "PJM_East" => "NG_A2E", "PJM_Rest" => "NG_A2E", "IESO" => "NG_A2E")
 """The GenX zone names that begin a neighbor resource's name."""
 const NEIGHBOR_PREFIX = r"^(NENG_Rest|PJM_East|PJM_Rest|IESO)_"
 """
@@ -153,10 +158,11 @@ Hydro-Quebec (GenX zone 12) is not written; ACORN keeps it as a Source.
 table the solution is the least-cost one (MGA = Results) unless `mga` ("Min" or "Max") and `iteration`, or `case_id`,
 choose another. `run_dir` is an ACORN run, such as one written by `build_run`: its config/grid/ gives the ties and
 coordinates of the external buses (`NEIGHBOR_BUSES`), and its simulation.json the load scaling. The regions, labeled
-ISONE, PJM and IESO in the files, are GenX's neighbor zones: NENG_Rest (zone 1) is ISONE, PJM_East and PJM_Rest
-(zones 10 and 11) together are PJM, and IESO is zone 13. Each region's capacity is summed by technology, leaving out
-resources of 0.5 MW or less, and split over the region's external buses in the same shares as its load. A unit is
-named <region>_<technology>_<bus>.
+ISONE, PJM_East, PJM_Rest and IESO in the files, are GenX's neighbor zones: NENG_Rest (zone 1) is ISONE, PJM_East and
+PJM_Rest are zones 10 and 11, and IESO is zone 13. Each external bus's zone in the run's bus_config.csv must be its
+region. Each region's capacity is summed by technology, leaving out resources of 0.5 MW or less, and split over the
+region's external buses in the same shares as its load. A unit is named <region>_<technology>_<bus>, such as
+PJM_East_battery_moderate_0_124.
 
 Writes to <run_dir>/config/neighbors/:
 - loads.csv: region, bus_id and share (`neighbor_shares`). A bus's tie rating is the summed rating_A of the AC
@@ -164,9 +170,9 @@ Writes to <run_dir>/config/neighbors/:
   its share is its tie rating over the sum of its region's. Buses whose tie rating is 0 are left out.
 - thermal_config.csv: the columns of config/gen/thermal_config.csv plus region and fuel_price_column. Heat rates and
   costs are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity table gives neither. Gas units take
-  their price from column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM and IESO, and coal units from
-  coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin is 0, the 10-,
-  30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it.
+  their price from column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and
+  coal units from coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin
+  is 0, the 10-, 30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it.
 - renewable_config.csv: onshore and offshore wind, and utility and distributed solar. The kind column is ACORN's wind
   or solar, and the technology column the specific technology (onshore_wind, offshore_wind, utility_pv or
   distributed_pv), for the unit's capacity factors.
@@ -193,6 +199,11 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
     shares = neighbor_shares(grid)
     bus = read_table(joinpath(grid, "bus_config.csv"); types=Dict("zone" => String))
     coords = Dict(Int(b.busIdx) => (b.zone, b.xcoord, b.ycoord) for b in eachrow(bus))
+    for (region, buses) in NEIGHBOR_BUSES, b in buses     # ACORN takes a bus's region from its zone
+        zone = haskey(coords, b) ? coords[b][1] : "none (not in the file)"
+        zone == region || throw(ArgumentError("$(joinpath(grid, "bus_config.csv")): bus $b's zone is $zone, not " *
+                                              "$region; the regions are $(join(first.(NEIGHBOR_BUSES), ", "))"))
+    end
     scaling = JSON.parsefile(joinpath(run_dir, "simulation.json"))["load_scaling"]
     factors = monthly_factors(load_dir, scaling, years)
 

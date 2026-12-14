@@ -1,0 +1,257 @@
+# ISO-NE, PJM and IESO as load and generators on their external buses, for ACORN's "neighbors": "nodes" option. The
+# method is in the docstring of `build_neighbors`.
+
+"""
+The region of each GenX neighbor zone: NENG_Rest (1) is ISONE, PJM_East (10) and PJM_Rest (11) are PJM, and IESO (13)
+is IESO.
+"""
+const NEIGHBOR_ZONES = Dict(1 => "ISONE", 10 => "PJM", 11 => "PJM", 13 => "IESO")
+"""Each region's external buses in ACORN's network, in the order the files list them."""
+const NEIGHBOR_BUSES = ["ISONE" => [21, 29, 35], "IESO" => [100, 102, 103], "PJM" => [124, 125, 132, 134, 138]]
+"""The column of ACORN's weekly fuel prices used for each region's gas units."""
+const NEIGHBOR_GAS_COLUMN = Dict("ISONE" => "NG_K", "PJM" => "NG_A2E", "IESO" => "NG_A2E")
+"""The GenX zone names that begin a neighbor resource's name."""
+const NEIGHBOR_PREFIX = r"^(NENG_Rest|PJM_East|PJM_Rest|IESO)_"
+"""
+Thermal technologies: (pattern found in the technology name, (UnitType, FuelType, heat rate in MMBtu/MWh, fuel price
+column, constant marginal cost COST_1 in \$/MWh)), tried in order. The column "gas" stands for the region's gas column
+(`NEIGHBOR_GAS_COLUMN`), and `nothing` for none. The values are not GenX's: they are those of neighbors.py, the script
+`build_neighbors` ports (written on 2026-12-13 for a set of test runs), which does not give their source.
+"""
+const NEIGHBOR_THERMAL = [
+    (r"naturalgas_hframe_cc_95_ccs", ("Combined Cycle CCS", "Natural Gas", 7.5, "gas", 0.0)),
+    (r"naturalgas_hframe_cc", ("Combined Cycle", "Natural Gas", 6.4, "gas", 0.0)),
+    (r"natural_gas_fired_combined_cycle", ("Combined Cycle", "Natural Gas", 7.2, "gas", 0.0)),
+    (r"naturalgas_fframe_ct", ("Combustion Turbine", "Natural Gas", 9.7, "gas", 0.0)),
+    (r"natural_gas_fired_combustion_turbine", ("Combustion Turbine", "Natural Gas", 10.5, "gas", 0.0)),
+    (r"natural_gas_steam_turbine", ("Steam Turbine", "Natural Gas", 10.5, "gas", 0.0)),
+    (r"conventional_steam_coal", ("Steam Turbine", "Coal", 10.2, "coal_NY", 0.0)),
+    (r"^nuclear"i, ("Nuclear", "Uranium", 10.4, nothing, 9.0)),
+    (r"biomass", ("Steam Turbine", "Biomass", 13.5, nothing, 35.0)),
+    (r"hydrogen_.*_ct", ("Combustion Turbine", "Hydrogen", 9.7, nothing, 150.0)),
+    (r"hydrogen_.*_cc", ("Combined Cycle", "Hydrogen", 6.4, nothing, 100.0)),
+]
+"""Wind and solar technologies: (pattern found in the technology name, technology for the capacity factors)."""
+const NEIGHBOR_RENEWABLE = [(r"offshore", "offshore_wind"), (r"landbasedwind|onshore_wind", "onshore_wind"),
+                            (r"utilitypv|solar_photovoltaic", "utility_pv"),
+                            (r"distributed_generation", "distributed_pv")]
+const NEIGHBOR_HYDRO = r"conventional_hydroelectric|small_hydroelectric"
+const NEIGHBOR_STORAGE = r"batter|pumped_storage"
+
+"""The value of the first (pattern, value) pair whose pattern occurs in `technology`, or `nothing`."""
+function first_match(technology::AbstractString, table)
+    for (pattern, value) in table
+        occursin(pattern, technology) && return value
+    end
+    return nothing
+end
+
+"""
+    neighbor_shares(grid_dir)
+
+Each region's share of load and capacity at each of its external buses: columns region, bus_id and share. A bus's
+share is its tie rating over the sum of its region's. The tie rating is the summed rating_A of the AC branches in
+service between the bus and New York's buses, plus the Pmax of the links in hvdc_config.csv that end at it, whatever
+their status. Buses whose tie rating is 0 are left out.
+"""
+function neighbor_shares(grid_dir::AbstractString)
+    branch = read_table(joinpath(grid_dir, "branch_config.csv"))
+    branch = branch[branch.status .== 1, :]
+    hvdc = read_table(joinpath(grid_dir, "hvdc_config.csv"))
+    external = Set(b for (_, buses) in NEIGHBOR_BUSES for b in buses)
+    from, to = branch[!, "from"], branch[!, "to"]
+    region, bus, rating = String[], Int[], Float64[]
+    for (r, buses) in NEIGHBOR_BUSES, k in buses
+        ac = ((from .== k) .& .!in(external).(to)) .| ((to .== k) .& .!in(external).(from))
+        link = (hvdc.from_bus .== k) .| (hvdc.to_bus .== k)
+        push!(region, r)
+        push!(bus, k)
+        push!(rating, np_sum(branch.rating_A[ac]) + np_sum(hvdc.Pmax[link]))
+    end
+    share = rating ./ group_transform_sum(region, rating)
+    keep = share .> 0
+    return DataFrame(region=region[keep], bus_id=bus[keep], share=share[keep])
+end
+
+"""
+    neighbor_portfolio(table; case_id=nothing, iteration=nothing, mga=nothing)
+
+The capacity of one GenX solution in the neighbor zones, by region and technology (the resource name without its
+zone): columns region, technology, mw (EndCap) and mwh (EndEnergyCap), sorted by region and technology.
+Resources of 0.5 MW or less are dropped. In a combined MGA table the solution is the least-cost one (MGA = Results)
+unless `mga` or `case_id` is given.
+"""
+function neighbor_portfolio(table::AbstractString; case_id=nothing, iteration=nothing, mga=nothing)
+    t = read_genx_table(table)
+    if all(in(names(t)), SOLUTION_COLUMNS) && mga === nothing && case_id === nothing
+        mga = "Results"
+    end
+    t = select_solution(t; case_id, iteration, mga)
+    zone = to_int_or_missing.(t.Zone)
+    cap = float_column(t.EndCap)
+    keep = [!ismissing(z) && haskey(NEIGHBOR_ZONES, z) && !ismissing(c) && c > 0.5 for (z, c) in zip(zone, cap)]
+    region = [NEIGHBOR_ZONES[z] for z in zone[keep]]
+    technology = [replace(string(r), NEIGHBOR_PREFIX => "") for r in t.Resource[keep]]
+    mw, mwh = cap[keep], float_column(t.EndEnergyCap)[keep]
+    groups = sort(unique(zip(region, technology)))
+    rows = [findall(i -> (region[i], technology[i]) == g, eachindex(region)) for g in groups]
+    return DataFrame(region=first.(groups), technology=last.(groups), mw=[np_sum(mw[r]) for r in rows],
+                     mwh=[np_sum(mwh[r]) for r in rows])
+end
+
+"""
+    monthly_factors(load_dir, scaling, years)
+
+New York's mean load in each month as a run scales it, over New York's mean baseline load in the same month: columns
+month and factor (rounded to four decimals). The scaled load is base x baseline + res x ResStock + com x ComStock, with
+base, res and com from `scaling` and each series (load_<component>_<year>.csv in `load_dir`) summed over its zones;
+EV load is left out. Both means are over every hour of that month in `years`.
+"""
+function monthly_factors(load_dir::AbstractString, scaling, years::AbstractVector{<:Integer})
+    num, den = zeros(12), zeros(12)
+    for y in years
+        stamps, parts = nothing, Dict{String,Vector{Float64}}()
+        for c in ("baseline", "resstock", "comstock")
+            d = read_table(joinpath(load_dir, "load_$(c)_$(y).csv"); types=Dict("datetime" => String))
+            stamps === nothing && (stamps = d.datetime)
+            d.datetime == stamps || throw(ArgumentError("load_$(c)_$(y).csv has other hours than " *
+                                                        "load_baseline_$(y).csv"))
+            total = zeros(nrow(d))              # pandas sums the zones of each hour in order, from 0
+            for col in names(d)
+                col == "datetime" && continue
+                total = total .+ [ismissing(x) || isnan(x) ? 0.0 : Float64(x) for x in d[!, col]]
+            end
+            parts[c] = total
+        end
+        month = [Dates.month(Date(s[1:10])) for s in stamps]
+        load = Float64(scaling["base"]) .* parts["baseline"] .+ Float64(scaling["res"]) .* parts["resstock"] .+
+               Float64(scaling["com"]) .* parts["comstock"]
+        for (i, m) in enumerate(month)
+            num[m] += load[i]
+            den[m] += parts["baseline"][i]
+        end
+    end
+    return DataFrame(month=1:12, factor=round.(num ./ den .* 10000.0) ./ 10000.0)    # as numpy's round(x, 4)
+end
+
+"""Write `rows`, or, when `rows` has no columns, a file holding only a newline (as pandas writes such a frame)."""
+function write_rows(path::AbstractString, rows::DataFrame)
+    ncol(rows) > 0 && return write_table(path, rows)
+    write(path, "\n")
+    return path
+end
+
+"""
+    build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years)
+
+Write a run's config/neighbors/ for ACORN's `"neighbors": "nodes"` option, which represents ISO-NE, PJM and IESO by
+load and generators on their external buses: the regions' generators, each region's load shares over its buses, and
+the monthly factors for their load. ACORN reads the neighbors' hourly load and capacity factors from other files.
+Hydro-Quebec (GenX zone 12) is not written; ACORN keeps it as a Source.
+
+`table` is an MGA combined capacity table (combined_capacity_multIter_<p>.csv) or a GenX case directory. In a combined
+table the solution is the least-cost one (MGA = Results) unless `mga` ("Min" or "Max") and `iteration`, or `case_id`,
+choose another. `run_dir` is an ACORN run, such as one written by `build_run`: its config/grid/ gives the ties and
+coordinates of the external buses (`NEIGHBOR_BUSES`), and its simulation.json the load scaling. The regions, labeled
+ISONE, PJM and IESO in the files, are GenX's neighbor zones: NENG_Rest (zone 1) is ISONE, PJM_East and PJM_Rest
+(zones 10 and 11) together are PJM, and IESO is zone 13. Each region's capacity is summed by technology, leaving out
+resources of 0.5 MW or less, and split over the region's external buses in the same shares as its load. A unit is
+named <region>_<technology>_<bus>.
+
+Writes to <run_dir>/config/neighbors/:
+- loads.csv: region, bus_id and share (`neighbor_shares`). A bus's tie rating is the summed rating_A of the AC
+  branches in service between it and New York's buses, plus the Pmax of the links in hvdc_config.csv that end at it;
+  its share is its tie rating over the sum of its region's. Buses whose tie rating is 0 are left out.
+- thermal_config.csv: the columns of config/gen/thermal_config.csv plus region and fuel_price_column. Heat rates and
+  costs are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity table gives neither. Gas units take
+  their price from column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM and IESO, and coal units from
+  coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin is 0, the 10-,
+  30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it.
+- renewable_config.csv: onshore and offshore wind, and utility and distributed solar. The kind column is ACORN's wind
+  or solar, and the technology column the specific technology (onshore_wind, offshore_wind, utility_pv or
+  distributed_pv), for the unit's capacity factors.
+- hydro_config.csv: conventional and small hydro, with is_small.
+- storage_config.csv: batteries and pumped storage. EndEnergyCap is GenX's; where GenX's is 0, it is 8 hours of
+  EndCap for pumped storage and 4 hours for batteries.
+- monthly_factors.csv: month and factor (`monthly_factors`). The factor is New York's mean load in that month as the
+  run scales it, over its mean baseline load in the same month, both over the hours of `years`. The scaled load is
+  the baseline, ResStock and ComStock series in `load_dir` weighted by load_scaling's base, res and com; EV load is
+  left out.
+
+Technologies that fit none of these files, such as rooftop PV and flexible demand, are left out and listed in the
+summary. A file with no units holds only an empty line, without a header.
+
+Returns a one-row DataFrame: run (the name of `run_dir`), thermal_mw, renewable_mw, hydro_mw and storage_mw (the MW
+written, rounded to whole MW), and skipped (each technology left out, with its region and MW; technologies whose
+names differ only in their trailing number share one entry, with the MW of the last).
+"""
+function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Union{Nothing,AbstractString}=nothing,
+                         iteration::Union{Nothing,Integer}=nothing, case_id::Union{Nothing,AbstractString}=nothing,
+                         load_dir::AbstractString, years::AbstractVector{<:Integer})
+    portfolio = neighbor_portfolio(table; case_id, iteration, mga)
+    grid = joinpath(run_dir, "config", "grid")
+    shares = neighbor_shares(grid)
+    bus = read_table(joinpath(grid, "bus_config.csv"); types=Dict("zone" => String))
+    coords = Dict(Int(b.busIdx) => (b.zone, b.xcoord, b.ycoord) for b in eachrow(bus))
+    scaling = JSON.parsefile(joinpath(run_dir, "simulation.json"))["load_scaling"]
+    factors = monthly_factors(load_dir, scaling, years)
+
+    out = joinpath(run_dir, "config", "neighbors")
+    mkpath(out)
+    write_table(joinpath(out, "loads.csv"), shares)
+    write_table(joinpath(out, "monthly_factors.csv"), factors)
+    thermal, renewable, hydro, storage = DataFrame(), DataFrame(), DataFrame(), DataFrame()
+    skipped = Pair{String,Int}[]
+    for p in eachrow(portfolio)
+        region, tech, mw, mwh = p.region, p.technology, p.mw, p.mwh
+        key = replace(tech, r"_\d+$" => "")
+        t, r = first_match(tech, NEIGHBOR_THERMAL), first_match(tech, NEIGHBOR_RENEWABLE)
+        for s in eachrow(shares[shares.region .== region, :])
+            b, f = s.bus_id, s.share
+            zone, lon, lat = coords[b]
+            name = "$(region)_$(tech)_$(b)"
+            if t !== nothing
+                unit, fuel, rate, column, cost = t
+                column = column == "gas" ? NEIGHBOR_GAS_COLUMN[region] : column
+                P = mw * f
+                push!(thermal, (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat,
+                                Longitude=lon, Pmax=P, Pmin=0.0, maxRampAgc=P / 10, maxRamp10=P, maxRamp30=P,
+                                maxRamp60=P, HeatRateLM_1=rate, HeatRateLM_0=0.0, HeatRateLM_R2=0.0, HeatRateQM_2=0.0,
+                                HeatRateQM_1=0.0, HeatRateQM_0=0.0, HeatRateQM_R2=0.0, useQM=0, fid=-1, bus_id=b,
+                                HubDist=0.0, starttime="10m", heat_rate=rate, COST_1=cost, region=region,
+                                fuel_price_column=something(column, ""));
+                      promote=true)
+            elseif r !== nothing
+                push!(renewable, (Name=name, bus_id=b, zone=zone, latitude=lat, longitude=lon, Pmax=mw * f,
+                                  region=region, kind=endswith(r, "wind") ? "wind" : "solar", technology=r);
+                      promote=true)
+            elseif occursin(NEIGHBOR_HYDRO, tech)
+                push!(hydro, (plant="$region $key", latitude=lat, longitude=lon, zone=zone, bus_id=b, Name=name,
+                              Pmax=mw * f, is_small=occursin("small", tech), region=region); promote=true)
+            elseif occursin(NEIGHBOR_STORAGE, tech)
+                energy = mwh > 0 ? mwh * f : mw * f * (occursin("pumped", tech) ? 8 : 4)
+                push!(storage, (zone=zone, bus_id=b, EndCap=mw * f, EndEnergyCap=energy, latitude=lat,
+                                longitude=lon, Name=name, region=region); promote=true)
+            else
+                label = "$region $key"
+                i = findfirst(x -> first(x) == label, skipped)
+                i === nothing ? push!(skipped, label => round(Int, mw)) : (skipped[i] = label => round(Int, mw))
+                break
+            end
+        end
+    end
+    for (df, file) in ((thermal, "thermal_config.csv"), (renewable, "renewable_config.csv"),
+                       (hydro, "hydro_config.csv"), (storage, "storage_config.csv"))
+        write_rows(joinpath(out, file), df)
+    end
+
+    total(df, column) = round(Int, foldl(+, nrow(df) > 0 ? df[!, column] : Float64[]; init=0.0))
+    summary = DataFrame(run=last(splitpath(abspath(run_dir))), thermal_mw=total(thermal, "Pmax"),
+                        renewable_mw=total(renewable, "Pmax"), hydro_mw=total(hydro, "Pmax"),
+                        storage_mw=total(storage, "EndCap"),
+                        skipped=join(["$label $mw MW" for (label, mw) in skipped], ", "))
+    s = summary[1, :]
+    println("wrote $out: $(s.thermal_mw) MW thermal, $(s.renewable_mw) MW wind and solar, $(s.hydro_mw) MW hydro and " *
+            "$(s.storage_mw) MW storage" * (isempty(skipped) ? "" : "; not written: $(s.skipped)"))
+    return summary
+end

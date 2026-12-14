@@ -10,10 +10,14 @@ last Python version; on the cases in Parity with the Python version, the Julia v
 GenX plans capacity for eight New York zones (two of them, C&E and G-I, combine NYISO load zones). ACORN.jl dispatches
 individual units at the buses of a reduced NYgrid network; it implements ACORN, a model of the New York State power
 system, in Sienna. This package covers the capacity side of that translation (which units a run has, their size, zone
-and bus) and the hourly limits on ACORN's interconnect Sources. Hourly series that depend on weather (wind and solar
-capacity factors, hydro, load) are to come from a separate repository, which will read the site list (`sites.csv`) that
-`build` writes. Until then, `series` gives each wind and solar unit the series of the nearest unit of the same kind in
-the reference run (the ACORN run a new run starts from, such as `test_run`), so that a run can go ahead.
+and bus) and the hourly limits on ACORN's interconnect Sources. For runs that represent ISO-NE, PJM and IESO by their
+own load and generators on their external buses rather than as Sources (the `"neighbors": "nodes"` option of ACORN.jl
+v0.2.0 and later), it also
+writes those regions' generators, each region's load shares over its buses, and the monthly factors by which ACORN
+scales their load. Hourly series that depend on weather (wind and solar capacity factors, hydro, load) are to come from
+a separate repository, which will read the site list (`sites.csv`) that `build` writes. Until then, `series` gives each
+wind and solar unit the series of the nearest unit of the same kind in the reference run (the ACORN run a new run starts
+from, such as `test_run`), so that a run can go ahead.
 
 ### Differences from acorn-julia
 
@@ -49,12 +53,13 @@ The package reads GenX results and an ACORN run; neither is in this repository. 
 
 ### GenX results
 
-`build` and `gas` take `--genx`, either
+`build`, `gas` and `neighbors` take `--genx`, either
 
 - a GenX case directory, whose `results/capacity.csv` holds one solution (e.g. the least-cost run), or
 - an MGA study's combined table (`MGA_Combined_Results/combined_capacity_multIter_p3.csv`, or one of acorn-julia's
   `Combined_Capacity_*.xlsx` workbooks, which need XLSX.jl; see Dependencies), with the solution chosen by
   `--case-id`, or by `--iter` and `--mga` (`Min`, `Max`, or `Results` for the least-cost run at `--iter 0`).
+  Given neither `--mga` nor `--case-id`, `neighbors` takes the least-cost run.
 
 `build --cpa` takes GenX's CPA downscaling table (`MGA_Combined_Results/CPA_downscaled_capacity_<p>.csv`, or
 acorn-julia's `Selected_CPA_*.csv`). The table holds several solutions under an undocumented `iter` column; `build`
@@ -69,11 +74,12 @@ two shared Google Drive folders.
 
 ### ACORN run
 
-`build`, `series` and `ties` read an ACORN run directory, which holds `simulation.json` and
+`build`, `series`, `ties` and `neighbors` read an ACORN run directory, which holds `simulation.json` and
 `config/{gen,grid,load}/`. A run's hourly series are in a separate directory (ACORN's `time_series/<climate>/`, or
 the one `series` writes), one file per series and year (`load_baseline_1983.csv`, `hydro_1983.csv`, ...), 8760 rows
 on the 2019 calendar in UTC. `build` and `gas` read ACORN's weekly fuel prices
-(`time_series/fuelPriceWeekly_2023.csv`) with `--fuel-prices`.
+(`time_series/fuelPriceWeekly_2023.csv`) with `--fuel-prices`. `neighbors` reads New York's baseline, ResStock and
+ComStock load series for each year of `--years` from `--load-dir`, for its monthly load factors.
 
 ### Data included in the package
 
@@ -177,9 +183,23 @@ GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` c
 at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
 
+For ACORN's `"neighbors": "nodes"` option, `neighbors` writes the run's `config/neighbors/` from GenX's neighbor zones.
+The command below takes them from the least-cost solution in an MGA study's combined table; `--mga Min --iter 7` would
+take the Min solution at Iter 7 instead. `--load-dir` holds New York's load series, and `--years` gives the years whose
+hours enter the monthly load factors:
+
+```
+julia --project=. -m GenXTools neighbors --genx <study>/MGA_Combined_Results/combined_capacity_multIter_p3.csv \
+    --run <ACORN.jl>/runs/<run> --load-dir <load series dir> --years 1982-2019
+```
+
+Set `"neighbors"` to `"nodes"` and `"zonal_shedding"` to `true` in the run's `simulation.json`. ACORN also reads the
+neighbors' hourly load (`neighbor_load_<year>.csv`) and capacity factors (`neighbor_wind_<year>.csv`,
+`neighbor_solar_<year>.csv`, `neighbor_hydro_<year>.csv`) from `TIMESERIES_DIR`; this package does not write them.
+
 To replace only a run's gas fleet, run `gas` on its own; it writes `thermal_config.csv` and its two reports. Each
-command's `--help` (`build`, `gas`, `series`, `ties`, `goldbook`) lists its options and names the function whose
-docstring gives the method and outputs.
+command's `--help` (`build`, `gas`, `series`, `ties`, `neighbors`, `goldbook`) lists its options and names the function
+whose docstring gives the method and outputs.
 
 To rebuild the Gold Book table from the PDF (here the 2026 edition):
 
@@ -231,6 +251,11 @@ so the recorded outputs hold for that platform; a build on Linux has not been co
 group follow pandas 3.1.2, so a Python build with another pandas version can differ from the recorded outputs in the
 last digits.
 
+`neighbors` does not come from the Python package. It ports `neighbors.py`, a script written on 2026-12-13 for a set of
+61 test runs (the least-cost solution and the Min and Max solutions at Iter 1 to 30 of the inputs_p3 base study). On
+those runs, with load series from 1982 to 2019, it writes the same six files as the script, byte for byte. The script
+and the comparison are not in this repository.
+
 ## Contribution Guidelines
 
 Please report bugs in the repository's
@@ -253,13 +278,14 @@ There is no documentation site. The code is in `src/`:
 | `buses.jl` | `read_buses`, `nearest` | (reader) a run's NY buses with baseline load; nearest bus and proportional splits |
 | `series.jl` | `borrow_series` | stand-in `wind_<year>.csv` and `solar_<year>.csv` for a new run, copied from the nearest reference units |
 | `ties.jl` | `build_ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
+| `neighbors.jl` | `build_neighbors` | a run's `config/neighbors/`: the load shares of ISO-NE's, PJM's and IESO's external buses, monthly load factors, and the regions' thermal, wind and solar, hydro and storage units |
 | `genx.jl` | `read_capacity` | (reader) one table of NY resources with class and capacity |
 | `zones.jl` | | (constants) GenX zones and the NYISO zones each covers |
 | `goldbook.jl` | `write_goldbook` | `goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |
 | `acorn.jl` | `sources`, `net_load` | (reader) Sources and net load of an ACORN run |
 | `tables.jl` | `read_table`, `write_table` | (helpers) CSV files read and written as pandas reads and writes them, and numpy's and pandas' sums |
 | `nprandom.jl` | `NPRandom.default_rng` | (helpers) numpy's random draws |
-| `cli.jl` | `run_command` | (command line) the five commands |
+| `cli.jl` | `run_command` | (command line) the six commands |
 
 The docstrings of the functions in the table give their method, inputs and outputs (in the Julia REPL,
 `using GenXTools` and then `?GenXTools.build_run`). The siting rules are in the header comment of `siting.jl`;

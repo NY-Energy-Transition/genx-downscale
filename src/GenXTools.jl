@@ -3,9 +3,10 @@
 
 Tools that turn a GenX capacity-expansion solution for New York into the inputs of an ACORN production-cost run: the
 generator and storage files of a run's config/gen/ (`build_run`, with `build_gas` for the gas fleet), stand-in wind
-and solar series (`borrow_series`) and hourly limits on the interconnect Sources (`build_ties`). It is the Julia
-version of the Python package genx_tools; on the cases checked (README, "Parity with the Python version") it writes the
-same files.
+and solar series (`borrow_series`), hourly limits on the interconnect Sources (`build_ties`), and the generators, bus
+load shares and monthly load factors of ISO-NE, PJM and IESO for ACORN's `"neighbors": "nodes"` option
+(`build_neighbors`). Apart from `build_neighbors`, it is the Julia version of the Python package genx_tools; on the
+cases checked (README, "Parity with the Python version") it writes the same files.
 """
 module GenXTools
 
@@ -15,6 +16,8 @@ using DataFrames
 using Dates
 using JSON
 using Printf
+
+export build_neighbors
 
 """The package's reference tables (see the README in this directory)."""
 const DATA = joinpath(@__DIR__, "data")
@@ -32,6 +35,7 @@ include("siting.jl")
 include("build.jl")
 include("series.jl")
 include("ties.jl")
+include("neighbors.jl")
 include("cli.jl")
 
 end

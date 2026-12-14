@@ -1,0 +1,198 @@
+# Neighbor load and generators on a small synthetic GenX table, grid and set of load series.
+
+# AC branches (from, to, rating_A, status). Tie ratings (MW) by bus: ISO-NE 21: 200 (a link), 29: 200, 35: 600; IESO
+# 100: none, 102: 300, 103: 100; PJM 124: 800 (with a link), 125: 100 (a link), 132: none, 134: 100, 138: 0. The
+# branch between two external buses and the one out of service do not count.
+const NB_BRANCHES = [(29, 37, 200, 1), (35, 73, 600, 1), (54, 102, 300, 1), (54, 103, 100, 1), (100, 103, 500, 1),
+                     (75, 124, 300, 1), (124, 73, 900, 0), (66, 134, 100, 1), (67, 138, 0, 1), (37, 54, 1000, 1)]
+const NB_LINKS = [("CSC", 21, 80, 200), ("Neptune", 124, 79, 500), ("HTP", 125, 81, 100)]
+const NB_SHARES = [("ISONE", 21, 0.2), ("ISONE", 29, 0.2), ("ISONE", 35, 0.6), ("IESO", 102, 0.75),
+                   ("IESO", 103, 0.25), ("PJM", 124, 0.8), ("PJM", 125, 0.1), ("PJM", 134, 0.1)]
+# (resource, GenX zone, EndCap, EndEnergyCap) of the least-cost solution
+const NB_RESULTS = [("NENG_Rest_naturalgas_hframe_cc_moderate_0", 1, 1000.0, 0.0),
+                    ("NENG_Rest_offshorewind_class3_moderate_fixed_0_1", 1, 500.0, 0.0),
+                    ("NENG_Rest_res_water_heat_1", 1, 30.0, 0.0),
+                    ("NENG_Rest_battery_moderate_0", 1, 0.4, 1.6),                     # 0.5 MW or less: dropped
+                    ("NY_Z_A_naturalgas_fframe_ct_moderate_0", 2, 999.0, 0.0),        # New York: not a neighbor
+                    ("PJM_East_battery_moderate_0", 10, 100.0, 400.0),
+                    ("PJM_East_conventional_steam_coal_1", 10, 1000.0, 0.0),
+                    ("PJM_Rest_battery_moderate_0", 11, 300.0, 1200.0),
+                    ("PJM_Rest_hydroelectric_pumped_storage_1", 11, 200.0, 0.0),
+                    ("PJM_Rest_utilitypv_class1_moderate_0_m_primefarmland_0", 11, 2000.0, 0.0),
+                    ("PJM_Rest_distributed_generation_1", 11, 50.0, 0.0),
+                    ("HQ_conventional_hydroelectric_1", 12, 5000.0, 0.0),              # Hydro-Quebec stays a Source
+                    ("IESO_Nuclear_1", 13, 1000.0, 0.0),
+                    ("IESO_conventional_hydroelectric_1", 13, 4000.0, 0.0),
+                    ("IESO_small_hydroelectric_1", 13, 40.0, 0.0),
+                    ("IESO_landbasedwind_class3_moderate_0_m_primefarmland_0", 13, 800.0, 0.0),
+                    ("IESO_naturalgas_fframe_ct_moderate_0", 13, 500.0, 0.0),
+                    ("IESO_batteries_1", 13, 100.0, 0.0)]
+# the Min and Max solutions at Iter 1; Max has no hydro
+const NB_MIN = [("NENG_Rest_naturalgas_hframe_cc_moderate_0", 1, 400.0, 0.0), ("IESO_Nuclear_1", 13, 1000.0, 0.0),
+                ("IESO_conventional_hydroelectric_1", 13, 4000.0, 0.0)]
+const NB_MAX = [("NENG_Rest_naturalgas_hframe_cc_moderate_0", 1, 1500.0, 0.0), ("IESO_Nuclear_1", 13, 1000.0, 0.0)]
+const NB_SCALING = Dict("base" => 1.0, "res" => 0.5, "com" => 2.0, "ev" => 3.0)
+
+# The columns neighbors.py wrote, in its order.
+const NB_COLUMNS = Dict(
+    "loads.csv" => ["region", "bus_id", "share"],
+    "thermal_config.csv" => ["Name", "PTID", "zone", "UnitType", "FuelType", "Latitude", "Longitude", "Pmax", "Pmin",
+                             "maxRampAgc", "maxRamp10", "maxRamp30", "maxRamp60", "HeatRateLM_1", "HeatRateLM_0",
+                             "HeatRateLM_R2", "HeatRateQM_2", "HeatRateQM_1", "HeatRateQM_0", "HeatRateQM_R2",
+                             "useQM", "fid", "bus_id", "HubDist", "starttime", "heat_rate", "COST_1", "region",
+                             "fuel_price_column"],
+    "renewable_config.csv" => ["Name", "bus_id", "zone", "latitude", "longitude", "Pmax", "region", "kind",
+                               "technology"],
+    "hydro_config.csv" => ["plant", "latitude", "longitude", "zone", "bus_id", "Name", "Pmax", "is_small", "region"],
+    "storage_config.csv" => ["zone", "bus_id", "EndCap", "EndEnergyCap", "latitude", "longitude", "Name", "region"],
+    "monthly_factors.csv" => ["month", "factor"])
+
+"""
+Write the fixture under `root`: the combined table genx.csv, load series for 2001 and 2002 in load/, and a run for each
+name in `runs` (config/grid/ and simulation.json). In month m, each hour's baseline load is 200 MW in 2001 and 400 MW
+in 2002, ResStock 20 x m MW and ComStock 20 MW, so with NB_SCALING the factor is (240 + 10m) / 200 over 2001 alone and
+(680 + 20m) / 600 over both years.
+"""
+function neighbor_fixture(root::AbstractString; runs=["run"])
+    parts = DataFrame[]
+    for (rows, case, it, mga) in [(NB_RESULTS, "results", 0, "Results"), (NB_MIN, "MGA_0.1_1", 1, "Min"),
+                                  (NB_MAX, "MGA_0.1_31", 1, "Max")]
+        push!(parts, DataFrame(Resource=first.(rows), Zone=Float64.(getindex.(rows, 2)), EndCap=getindex.(rows, 3),
+                               EndEnergyCap=last.(rows), var"case id"=case, Iter=it, MGA=mga))
+    end
+    table = joinpath(root, "genx.csv")
+    mkpath(root)
+    CSV.write(table, vcat(parts...))
+
+    load_dir = joinpath(root, "load")
+    mkpath(load_dir)
+    stamps = ["2019-$(lpad(m, 2, '0'))-$(d) $(h):00:00" for m in 1:12 for (d, h) in (("01", "00"), ("15", "12"))]
+    month = [m for m in 1:12 for _ in 1:2]
+    for (y, base) in ((2001, 100), (2002, 200))
+        CSV.write(joinpath(load_dir, "load_baseline_$y.csv"), DataFrame(datetime=stamps, A=fill(base, 24),
+                                                                         B=fill(base, 24)))
+        CSV.write(joinpath(load_dir, "load_resstock_$y.csv"), DataFrame(datetime=stamps, A=10 .* month,
+                                                                         B=10 .* month))
+        CSV.write(joinpath(load_dir, "load_comstock_$y.csv"), DataFrame(datetime=stamps, A=fill(20, 24),
+                                                                         B=fill(0, 24)))
+    end
+
+    run_dirs = String[]
+    for name in runs
+        run = joinpath(root, name)
+        grid = joinpath(run, "config", "grid")
+        mkpath(grid)
+        cp(joinpath(DATA, "bus_config.csv"), joinpath(grid, "bus_config.csv"))
+        CSV.write(joinpath(grid, "branch_config.csv"),
+                  DataFrame(from=first.(NB_BRANCHES), to=getindex.(NB_BRANCHES, 2),
+                            rating_A=getindex.(NB_BRANCHES, 3), status=last.(NB_BRANCHES)))
+        CSV.write(joinpath(grid, "hvdc_config.csv"),
+                  DataFrame(name=first.(NB_LINKS), from_bus=getindex.(NB_LINKS, 2), to_bus=getindex.(NB_LINKS, 3),
+                            Pmax=last.(NB_LINKS)))
+        write(joinpath(run, "simulation.json"), JSON.json(Dict("load_scaling" => NB_SCALING)))
+        push!(run_dirs, run)
+    end
+    return (; table, load_dir, runs=run_dirs)
+end
+
+nb_read(run, file) = G.read_table(joinpath(run, "config", "neighbors", file))
+nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
+
+@testset "neighbors" begin
+    fx = neighbor_fixture(scratch())
+    run = only(fx.runs)
+    share = Dict((r, b) => s for (r, b, s) in NB_SHARES)
+
+    @testset "bus shares from tie ratings" begin
+        s = G.neighbor_shares(joinpath(run, "config", "grid"))
+        @test collect(zip(s.region, s.bus_id)) == [(r, b) for (r, b, _) in NB_SHARES]
+        @test s.share ≈ last.(NB_SHARES)
+    end
+
+    @testset "least-cost solution" begin
+        summary = redirect_stdout(() -> build_neighbors(fx.table, run; load_dir=fx.load_dir, years=2001:2002),
+                                  devnull)
+        out = joinpath(run, "config", "neighbors")
+        @test sort(readdir(out)) == sort(collect(keys(NB_COLUMNS)))
+        for (file, columns) in NB_COLUMNS
+            @test names(nb_read(run, file)) == columns
+        end
+        @test read(joinpath(out, "loads.csv"), String) ==
+              "region,bus_id,share\n" * join(["$r,$b,$s\n" for (r, b, s) in NB_SHARES])
+
+        th = nb_read(run, "thermal_config.csv")
+        @test nrow(th) == 3 + 3 + 2 + 2                       # gas CC in ISO-NE, coal in PJM, nuclear and CT in IESO
+        cc = nb_row(th, "ISONE_naturalgas_hframe_cc_moderate_0_35")
+        @test (cc.UnitType, cc.FuelType, cc.HeatRateLM_1, cc.heat_rate, cc.COST_1) ==
+              ("Combined Cycle", "Natural Gas", 6.4, 6.4, 0.0)
+        @test cc.Pmax ≈ 600 && cc.maxRamp10 == cc.maxRamp30 == cc.maxRamp60 == cc.Pmax && cc.maxRampAgc ≈ 60
+        @test (cc.Pmin, cc.PTID, cc.fid, cc.useQM, cc.starttime, cc.zone) == (0.0, -1, -1, 0, "10m", "ISONE")
+        bus = G.read_table(joinpath(DATA, "bus_config.csv"))
+        b35 = bus[bus.busIdx .== 35, :]
+        @test (cc.Latitude, cc.Longitude) == (only(b35.ycoord), only(b35.xcoord))
+        @test nb_row(th, "PJM_conventional_steam_coal_1_124").fuel_price_column == "coal_NY"
+        @test nb_row(th, "IESO_naturalgas_fframe_ct_moderate_0_102").fuel_price_column == "NG_A2E"
+        @test all(ismissing, th.fuel_price_column[th.FuelType .== "Uranium"])     # written empty
+        nuclear = nb_row(th, "IESO_Nuclear_1_103")
+        @test (nuclear.UnitType, nuclear.COST_1, nuclear.Pmax) == ("Nuclear", 9.0, 250.0)
+
+        rn = nb_read(run, "renewable_config.csv")
+        @test Set(zip(rn.region, rn.kind, rn.technology)) ==
+              Set([("ISONE", "wind", "offshore_wind"), ("PJM", "solar", "utility_pv"),
+                   ("PJM", "solar", "distributed_pv"), ("IESO", "wind", "onshore_wind")])
+        @test nb_row(rn, "PJM_utilitypv_class1_moderate_0_m_primefarmland_0_124").Pmax ≈ 1600
+
+        hy = nb_read(run, "hydro_config.csv")
+        @test nrow(hy) == 4 && all(==("IESO"), hy.region)
+        @test nb_row(hy, "IESO_small_hydroelectric_1_102").is_small == true
+        @test nb_row(hy, "IESO_conventional_hydroelectric_1_103").plant == "IESO conventional_hydroelectric"
+        @test occursin(",False,IESO\n", read(joinpath(out, "hydro_config.csv"), String))
+
+        st = nb_read(run, "storage_config.csv")
+        battery = nb_row(st, "PJM_battery_moderate_0_124")              # PJM_East and PJM_Rest summed
+        @test battery.EndCap ≈ 0.8 * 400 && battery.EndEnergyCap ≈ 0.8 * 1600
+        pumped = nb_row(st, "PJM_hydroelectric_pumped_storage_1_125")
+        @test pumped.EndEnergyCap ≈ 8 * pumped.EndCap                  # GenX gives no energy: 8 hours
+        ieso = nb_row(st, "IESO_batteries_1_102")
+        @test ieso.EndEnergyCap ≈ 4 * ieso.EndCap                      # and 4 hours for a battery
+        names_written = vcat(th.Name, rn.Name, hy.Name, st.Name)
+        @test !any(n -> occursin("NY_Z", n) || occursin("HQ", n) || startswith(n, "ISONE_battery"), names_written)
+        @test !any(n -> occursin("_100", n) || occursin("_132", n) || occursin("_138", n), names_written)
+
+        f = nb_read(run, "monthly_factors.csv")
+        @test f.month == 1:12
+        @test f.factor == [round((680 + 20m) / 600; digits=4) for m in 1:12]
+
+        @test summary isa DataFrame && nrow(summary) == 1
+        @test (summary.run[1], summary.thermal_mw[1], summary.renewable_mw[1], summary.hydro_mw[1],
+               summary.storage_mw[1]) == ("run", 3500, 3350, 4040, 700)
+        @test summary.skipped[1] == "ISONE res_water_heat 30 MW"
+    end
+
+    @testset "MGA solutions and years" begin
+        fx2 = neighbor_fixture(scratch())
+        run2 = only(fx2.runs)
+        s = redirect_stdout(() -> build_neighbors(fx2.table, run2; mga="Min", iteration=1, load_dir=fx2.load_dir,
+                                                  years=[2001]), devnull)
+        @test (s.thermal_mw[1], s.hydro_mw[1], s.renewable_mw[1], s.skipped[1]) == (1400, 4000, 0, "")
+        @test nb_read(run2, "monthly_factors.csv").factor == [round((240 + 10m) / 200; digits=4) for m in 1:12]
+        # a portfolio with no hydro: the file holds an empty line, as neighbors.py wrote it
+        redirect_stdout(() -> build_neighbors(fx2.table, run2; mga="Max", iteration=1, load_dir=fx2.load_dir,
+                                              years=2001:2002), devnull)
+        @test read(joinpath(run2, "config", "neighbors", "hydro_config.csv"), String) == "\n"
+        @test sum(nb_read(run2, "thermal_config.csv").Pmax) ≈ 2500
+        @test throws(() -> build_neighbors(fx2.table, run2; mga="Min", iteration=7, load_dir=fx2.load_dir,
+                                           years=2001:2002), ArgumentError, "matches 0 solutions")
+        @test_throws Exception build_neighbors(fx2.table, run2; load_dir=fx2.load_dir, years=[2003])  # no series
+    end
+
+    @testset "command line" begin
+        fx3 = neighbor_fixture(scratch())
+        run3 = only(fx3.runs)
+        args = ["neighbors", "--genx", fx3.table, "--run", run3, "--mga", "Min", "--iter", "1", "--load-dir",
+                fx3.load_dir, "--years", "2001-2002"]
+        @test redirect_stdout(() -> G.run_command(args; testing=true), devnull) == 0
+        @test sum(nb_read(run3, "thermal_config.csv").Pmax) ≈ 1400
+        @test nb_read(run3, "monthly_factors.csv").factor == [round((680 + 20m) / 600; digits=4) for m in 1:12]
+    end
+end

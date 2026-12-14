@@ -63,15 +63,16 @@ interconnects(out) = G.read_table(joinpath(out, "config", "grid", "external_inte
     row(name, bus) = ext[(ext.name .== name) .& (ext.bus_id .== bus), :][1, :]
     @testset "interconnects: added in shares, or set to GenX's total" begin
         @test (row("PJM_HVDC_Neptune", 79).if_min_mw, row("PJM_HVDC_Neptune", 79).if_max_mw) == (-713.0, 713.0)
-        @test row("PJM", 66).if_max_mw ≈ 315 + 0.105882 * 100
-        @test row("PJM", 75).if_min_mw ≈ -(2000 + 0.672269 * 100)
+        @test row("PJM", 66).if_max_mw ≈ 315 + 0.323077 * 100
+        @test row("PJM", 67).if_min_mw ≈ -(660 + 0.676923 * 100)
+        @test (row("PJM", 75).if_min_mw, row("PJM", 75).if_max_mw) == (-2000.0, 2000.0)  # Ramapo: no PJM_Rest share
         @test (row("HQ_J", 81).if_min_mw, row("HQ_J", 81).if_max_mw) == (-1250.0, 1250.0)
         @test row("PJM_HTP_VFT", 81).if_max_mw == 1320
         @test ext.border_branches[1] == "29-37,35-73"
     end
     @testset "the report lists each limit a built line reaches" begin
         @test sort(unique(report.line)) == [6, 10, 16, 17, 20]
-        @test nrow(report) == 8                       # line 6 reaches three PJM rows and line 10 two interfaces
+        @test nrow(report) == 7                       # line 6 reaches two PJM rows and line 10 two interfaces
         @test only(report[report.line .== 17, :table]) == "none"
         @test only(report[report.line .== 20, :change_mw]) == 0.0
         @test isfile(joinpath(out, "config", "grid", "transmission_expansion.csv"))

@@ -56,7 +56,7 @@ Its `table` column is one of:
   absolute value is 9,999 MW or more stays as it is (unlimited).
 - `interconnect` with `how` = `add`: an interconnect row of external_interconnects.csv; `target` is its Source name
   (Source_<name>_<bus_id>, as in `sources`). The line's new capacity times `share` widens both of its limits. The new
-  capacity of GenX's two lines to PJM_Rest is split over three PJM rows in the shares of `genx_tie_map.csv`.
+  capacity of GenX's two lines to PJM_Rest is split over the two western PJM rows in the shares of `genx_tie_map.csv`.
 - `interconnect` with `how` = `total`: the row's limits are set to ± `share` times GenX's existing plus new capacity.
   This is for CHPE, which GenX has at 0 MW existing and builds, and which ACORN's HQ_J interconnect already includes.
 - `none`: a line ACORN doesn't model (inside PJM, Hydro-Québec to ISO-NE, IESO to Hydro-Québec).

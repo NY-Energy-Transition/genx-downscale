@@ -15,8 +15,16 @@ Reference data for the package's functions (files in `src/`).
   units in `existing_thermal_fleet.csv` have a date. The other four (Arthur Kill Cogen, Binghamton, Nassau Energy,
   Ravenswood 01) are not in Table III-2. All four are in `retired_generators_2025.csv`; the 2026 Gold Book lists
   Arthur Kill Cogen as deactivated on 2024-03-02, and Binghamton's fleet name records its retirement (1/9/18).
-- `genx_tie_map.csv`: which GenX external lines feed each ACORN interconnect Source, for `ties.jl`. Drafted for
-  the least-cost solution of the inputs_p3 base study; check it before using another GenX network.
+- `genx_tie_map.csv`: for `ties.jl`. For each ACORN interconnect Source, either the GenX external lines whose summed
+  flow feeds it and the Source's share of that sum, or the Source's fixed import and export limits for every hour
+  (`fixed_import_mw`, `fixed_export_mw`). Drafted for the least-cost solution of the inputs_p3 base study; check it
+  before using another GenX network. GenX's two lines to PJM_Rest, from A and C&E, go to ACORN's two western PJM
+  Sources, bus 66 (WATERCURE, whose branch runs to Homer City) and bus 67 (WRHL, whose branch runs to East Towanda, bus
+  138 or `E TOMANO` in `bus_config.csv`), in proportion to their static limits (315 and 660 MW). The fixed limits are
+  for the three PJM ties that GenX's network lacks (decision of 2026-12-14 in `docs/design.md`). HTP has 915 MW, from
+  NYSERDA's expansion plan, for imports only; NYISO's Technical Bulletin 223 (recertified 2026-09-08) gives HTP 660 MW
+  and says it carries imports only. Linden VFT has 315 MW and Ramapo (bus 75) 1,000 MW, each in both directions. HTP and
+  Linden VFT share ACORN's Source at bus 81, which imports up to 1,230 MW and exports up to 315 MW.
 - `genx_line_map.csv`: for each line of GenX's `Network.csv` in the inputs_p3 base study, the ACORN interface (by
   the `zones` label of nygrid2sienna's table) or interconnect Source that its new capacity widens, or `none` for a line
   ACORN doesn't model; for `transmission.jl`. The PJM shares are `genx_tie_map.csv`'s. Check it before using another

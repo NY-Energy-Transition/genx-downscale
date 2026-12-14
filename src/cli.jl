@@ -135,6 +135,11 @@ function cli_settings(; testing::Bool=false)
             default = default_interface_limits()
             help = "with --transmission, the interface table the builds are added to (default: nygrid2sienna's 2030 " *
                    "limits, in the package's data); it must list the reference run's interfaces"
+        "--offshore-sites"
+            default = default_offshore_sites()
+            help = "offshore wind lease sites: each pool's offshore wind is split over its sites in proportion to " *
+                   "their mw, at the bus of each site's point of interconnection (default: the package's " *
+                   "offshore_sites.csv); 'none' spreads offshore wind like the other wind"
     end
 
     @add_arg_table! s["gas"] begin
@@ -275,7 +280,8 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
                   hydrogen_heat_rate=rate, hydrogen_fuel_price=a["hydrogen-fuel-price"],
                   nuclear_bus=Dict(key_value(x, v -> parse(Int, v)) for x in a["nuclear-bus"]),
                   within_zone=a["within-zone"], transmission=a["transmission"], network=a["network"],
-                  interface_limits=a["interface-limits"])
+                  interface_limits=a["interface-limits"],
+                  offshore_sites=a["offshore-sites"] == "none" ? nothing : a["offshore-sites"])
     elseif cmd == "gas"
         build_gas(a["genx"], a["out"]; scale=a["scale"], method=a["method"], seed=a["seed"], fleet_path=a["fleet"],
                   fuel_prices=a["fuel-prices"], pre_retire=a["pre-retire"], split_combined=a["split-combined"],

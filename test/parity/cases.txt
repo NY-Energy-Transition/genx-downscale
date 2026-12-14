@@ -1,9 +1,10 @@
 # Parity cases: <case> <command> <options>. {in} is the fixture's input directory and {out} the case's output
 # directory. The commands of a case run in order into one output directory.
-default build --genx {in}/genx --cpa {in}/cpa.csv --run {in}/reference --out {out} --fuel-prices {in}/fuel_prices.csv
+# The builds pass --offshore-sites none: the Python package spread offshore wind like the other wind.
+default build --genx {in}/genx --cpa {in}/cpa.csv --run {in}/reference --out {out} --fuel-prices {in}/fuel_prices.csv --offshore-sites none
 default series --run {out} --reference {in}/reference --timeseries {in}/series --year 1983 --out-dir {out}/time_series
 default ties --genx {in}/genx --run {out} --timeseries {out}/time_series --year 1983 --norm-peak 21000 --out-dir {out}/time_series
-variant build --genx {in}/genx --run {in}/reference --out {out} --gas-scale 1.2 --gas-method random --seed 3 --pre-retire {in}/pre_retire.csv --split-combined --hydrogen-heat-rate plant --hydrogen-fuel-price 20.5 --nuclear-bus G-I=73 --nuclear-bus K=80 --within-zone anchor
+variant build --genx {in}/genx --run {in}/reference --out {out} --gas-scale 1.2 --gas-method random --seed 3 --pre-retire {in}/pre_retire.csv --split-combined --hydrogen-heat-rate plant --hydrogen-fuel-price 20.5 --nuclear-bus G-I=73 --nuclear-bus K=80 --within-zone anchor --offshore-sites none
 variant series --run {out} --reference {in}/reference --timeseries {in}/series --year 1983 --out-dir {out}/time_series
 variant ties --genx {in}/genx --run {out} --timeseries {out}/time_series --year 1983 --label v1983 --genx-utc-offset -4 --window-days 30 --fixed-cap Source_PJM_HTP_VFT_81=975 --fixed-cap Source_NEISO_HVDC_80=900 --out-dir {out}/time_series
 mga gas --genx {in}/mga.csv --case-id MGA_1 --iter 2 --mga Max --out {out}/thermal_config.csv --scale 0.8 --method largest_first --split-combined --seed 4 --fuel-prices {in}/fuel_prices.csv

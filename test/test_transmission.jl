@@ -103,4 +103,5 @@ end
                      G.cli_settings(; testing=true))["build"]
     @test (a["transmission"], a["network"]) == ("t", "n")
     @test a["interface-limits"] == G.default_interface_limits()
+    @test a["offshore-sites"] == G.default_offshore_sites()
 end

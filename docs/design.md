@@ -3,7 +3,7 @@
 Written on 2026-12-07, before `buses`, `cpa`, `siting`, `build` and `series` existed. For each kind of resource it gives
 what acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what ACORN.jl's
 `test_run` contains, and the rule first proposed. Some of those proposals were replaced (storage and offshore wind,
-for instance). The last six sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, the rules
+for instance). The last seven sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, the rules
 added while implementing them, and the port to Julia; the header comment of `src/siting.jl` states the rules as
 implemented. Until 2026-12-13 ACORN.jl was named sienna_ny and the package was in Python. The sections written before
 the port keep the old names: sienna_ny for ACORN.jl, and `siting.py` and `gas.py` for `src/siting.jl` and `src/gas.jl`.
@@ -145,6 +145,12 @@ polygons could be an optional extra.
    the capacity is in; test_run's placement of all of zone J's hydrogen (6,855 MW) at bus 81, where no plant stood
    historically, is arbitrary.
 
+## Decision (Vivek Srikrishnan, 2026-12-14)
+
+1. Offshore wind is placed offshore. A table of the BOEM lease areas whose projects connect in New York gives each
+   area's centroid, for the weather series, and the ACORN bus at its point of interconnection. GenX's offshore wind in
+   a zone is split over the lease areas connected in that zone.
+
 ## Flexible demand (proposal; virtual battery chosen, for a later fork)
 
 In the least-cost case, New York's flexible demand is 1,200 MW of light-duty EV charging (`trans_light_duty_1`) and
@@ -176,10 +182,28 @@ GenX left unchanged (StartCap = EndCap).
 
 - Wind and solar placed from CPAs keep the capacity-weighted centroid of their cluster's CPAs at each bus as
   coordinates for the weather series, instead of the bus's.
-- With CPA output, each CPA goes to its nearest bus in its pool. Clusters with no CPA in New York, existing wind and
-  solar, and offshore wind (GenX's CPA table has no offshore clusters) are spread in proportion to the reference
-  run's capacity of that kind in the pool, or evenly where it has none. Offshore wind therefore sits at onshore bus
-  coordinates, and a weather-based series for it needs offshore points.
+- With CPA output, each CPA goes to its nearest bus in its pool. Clusters with no CPA in New York and existing wind
+  and solar are spread in proportion to the reference run's capacity of that kind in the pool, or evenly where it has
+  none. So is offshore wind under `--offshore-sites none` (GenX's CPA table has no offshore clusters), which leaves it
+  at onshore bus coordinates.
+- Offshore wind (decision of 2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's rows of
+  `src/data/offshore_sites.csv` in proportion to their `mw`, one unit per cluster and site, named
+  `<technology>_<site>`. `src/data/README.md` gives the table's sources. Its choices:
+  - It lists projects whose contracts ended or that won no award (Beacon Wind 1, Empire Wind 2, Attentive Energy One,
+    Community Offshore Wind and Excelsior Wind) as well as those built or under construction, because in J only
+    Empire Wind 1 (810 MW) has a contract and the least-cost case builds 6,048.7 MW there.
+  - A pool's capacity is split in proportion to `mw` rather than filling the contracted projects first, so in the
+    least-cost case Empire Wind 1 gets 1,039.1 MW, more than its contract.
+  - Community Offshore Wind bid 2.8 GW in two phases with different points of interconnection; each phase has half.
+  - Points of interconnection go to buses by borough or county (Brooklyn 81, Queens 82, Nassau 79, Suffolk 80), not
+    to the bus nearest by the buses' coordinates, which are approximate (the nearest bus to Gowanus by them is 82).
+    In the least-cost case J's offshore wind is 2,835.1 MW at bus 81 and 3,213.6 MW at bus 82; test_run has 3,024 MW
+    at each. Decision 3 of 2026-12-07 found that buses matter less than zones, because the interface limits are the
+    main binding constraints.
+  - GenX has no offshore wind in K, but the table lists K's projects so that a solution with offshore wind there can
+    be placed.
+  - GenX offshore wind in a pool with no site is an error, as is a site whose bus is not one of the run's buses in
+    the site's pool.
 - Storage, distributed solar and hydrogen are spread over each pool's buses in proportion to their baseline load
   (decision of 2026-12-13). This replaces the location in decision 2 of 2026-12-07 (the retired gas units' buses) and
   the largest-load bus for storage and distributed solar; the matching to gas units in that decision is kept for the

@@ -187,6 +187,48 @@ lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
         @test Set(k.bus_id) == Set([4, 5]) && all(==("even"), k.source) && sum(k.Pmax) ≈ 10.0
     end
 
+    @testset "offshore wind at lease sites, in proportion to their mw" begin
+        sites = joinpath(scratch(), "offshore_sites.csv")
+        write(sites, """
+            site,project,lease,zone,poi,bus_id,mw,latitude,longitude,status
+            near,Near,OCS-A 1,K,P1,4,300,40.5,-72.0,proposed
+            far,Far,OCS-A 2,K,P2,5,100,40.9,-71.0,proposed
+            """)
+        off = G.read_offshore_sites(sites)
+        @test off.pool == ["K", "K"]
+        cap = capacity_table(("NY_Z_K_offshorewind_class3_moderate_fixed_1_1.0", "offshore_wind", 200.0),
+                             ("NY_Z_K_landbasedwind_class4_moderate_1", "onshore_wind_new", 10.0))
+        ref = DataFrame(Name=["w"], bus_id=[5], zone=["K"], latitude=40.9, longitude=-72.5, Pmax=[1.0])
+        u = G.wind_solar(cap, make_buses(), G.WIND, ref; offshore=off)
+        o = u[u.cls .== "offshore_wind", :]
+        @test o.Name == ["offshorewind_class3_moderate_fixed_1_1.0_" * x for x in ("near", "far")]
+        @test o.Pmax ≈ [150.0, 50.0] && o.bus_id == [4, 5] && all(==("lease"), o.source)
+        @test (o.latitude, o.longitude) == ([40.5, 40.9], [-72.0, -71.0])     # the lease areas, not the buses
+        # onshore wind is still spread by the reference run's capacity
+        @test only(u[u.cls .== "onshore_wind_new", :Name]) == "landbasedwind_class4_moderate_1_5"
+        # without a sites table, offshore wind is spread like the other wind
+        @test only(G.wind_solar(cap[1:1, :], make_buses(), G.WIND, ref).Name) ==
+              "offshorewind_class3_moderate_fixed_1_1.0_5"
+        # a pool with offshore wind and no lease site, and a site whose bus is outside the pool, are errors
+        ce = capacity_table(("NY_Z_C&E_offshorewind_class3_moderate_fixed_1_1.0", "offshore_wind", 5.0))
+        @test throws(() -> G.wind_solar(ce, make_buses(), G.WIND, ref; offshore=off), ArgumentError,
+                     "no lease site is in that pool")
+        bad = copy(off); bad.bus_id = [4, 1]
+        @test throws(() -> G.wind_solar(cap, make_buses(), G.WIND, ref; offshore=bad), ArgumentError,
+                     "bus 1 is not a bus of pool K")
+    end
+
+    @testset "the bundled lease sites sit at test_run's buses, in their zones" begin
+        off = G.read_offshore_sites()
+        buses = G.read_table(joinpath(DATA, "bus_config.csv"); types=Dict("zone" => String))
+        zone = Dict(zip(buses.busIdx, strip.(String.(buses.zone))))
+        @test all(b -> haskey(zone, b), off.bus_id)
+        @test [zone[b] for b in off.bus_id] == String.(off.zone)
+        @test Set(off.zone) == Set(["J", "K"])
+        @test all(>(0), off.mw)
+        @test all(39.0 .< off.latitude .< 41.5) && all(-74.0 .< off.longitude .< -70.0)
+    end
+
     @testset "the capacity check groups classes and flags unmodeled ones" begin
         cap = capacity_table(("NY_Z_K_distributed_generation_1", "distributed_generation", 10.0),
                              ("NY_Z_K_respv_class1_moderate_0", "rooftop_pv", 5.0),

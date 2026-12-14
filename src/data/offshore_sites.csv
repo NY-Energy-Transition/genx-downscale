@@ -1,0 +1,10 @@
+site,project,lease,zone,poi,bus_id,mw,latitude,longitude,status,source
+empire_wind_1,Empire Wind 1,OCS-A 0512,J,Gowanus 345 kV (Brooklyn),81,810,40.3209,-73.4054,under construction,POI: BOEM cable interconnections; mw: NYSERDA NY4 award 2024-02-29; centroid: BOEM phase area 1
+community_offshore_wind_1,Community Offshore Wind phase 1,OCS-A 0539,J,Vinegar Hill (Brooklyn),81,1400,39.5414,-73.3041,proposed (NY5; no award),POI and 2.8 GW total: RWE and National Grid 2024-10-18; mw: half the total (assumed)
+attentive_energy_one,Attentive Energy One,OCS-A 0538,J,Rainey 345 kV (Queens),82,1275,39.7185,-73.1702,proposed (NY5; no award),POI and mw: ORECRFP24-1 public executive summary
+beacon_wind_1,Beacon Wind 1,OCS-A 0520,J,Astoria (Queens),82,1230,40.8240,-70.5233,contract terminated 2024-01-22,POI: BOEM offshore landings; mw: ORECRFP20-1 award
+sunrise_wind,Sunrise Wind,OCS-A 0487,K,Holbrook (Suffolk),80,924,40.9824,-71.0516,under construction,POI: BOEM cable interconnections; mw: NYSERDA NY4 award 2024-02-29
+south_fork_wind,South Fork Wind,OCS-A 0517,K,East Hampton (Suffolk),80,132,41.0888,-71.1333,operating,POI: BOEM cable interconnections; mw: NYSERDA 2024-03-14
+empire_wind_2,Empire Wind 2,OCS-A 0512,K,E.F. Barrett (Nassau),79,1260,40.2661,-73.2147,contract terminated 2024-01-03,POI and mw: BOEM cable interconnections; centroid: BOEM phase area 2
+community_offshore_wind_2,Community Offshore Wind phase 2,OCS-A 0539,K,E.F. Barrett (Nassau),79,1400,39.5414,-73.3041,proposed (NY5; no award),POI and 2.8 GW total: RWE and National Grid 2024-10-18; mw: half the total (assumed)
+excelsior_wind,Excelsior Wind,OCS-A 0544,K,East Garden City or Uniondale (Nassau),79,1314,40.2416,-73.0793,proposed (NY3 provisional award 2023-10-24; no final award),POI and mw: NY3 award and VIN public interconnection plan (NYSERDA)

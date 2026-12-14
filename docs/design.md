@@ -147,9 +147,12 @@ polygons could be an optional extra.
 
 ## Decision (Vivek Srikrishnan, 2026-12-14)
 
-1. Offshore wind is placed offshore. A table of the BOEM lease areas whose projects connect in New York gives each
-   area's centroid, for the weather series, and the ACORN bus at its point of interconnection. GenX's offshore wind in
-   a zone is split over the lease areas connected in that zone.
+1. Offshore wind takes its weather from the lease areas of the projects in zones J and K that hold a contract or are
+   operating (Empire Wind 1 in J; Sunrise Wind and South Fork Wind in K), and each unit sits at the ACORN bus of its
+   project's point of interconnection. GenX's offshore wind capacity sets each zone's total; the table of lease sites
+   only says where it goes.
+2. Projects whose contracts ended or that hold no award are not in the table. Experiments by the group showed that
+   the specific locations don't matter, so the capacity comes from GenX alone.
 
 ## Flexible demand (proposal; virtual battery chosen, for a later fork)
 
@@ -188,22 +191,15 @@ GenX left unchanged (StartCap = EndCap).
   at onshore bus coordinates.
 - Offshore wind (decision of 2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's rows of
   `src/data/offshore_sites.csv` in proportion to their `mw`, one unit per cluster and site, named
-  `<technology>_<site>`. `src/data/README.md` gives the table's sources. Its choices:
-  - It lists projects whose contracts ended (Beacon Wind 1 and Empire Wind 2) or that hold no final award (Attentive
-    Energy One, Community Offshore Wind and Excelsior Wind, provisionally awarded in NY3 on 2023-10-24 but never
-    contracted) as well as those built or under construction, because in J only Empire Wind 1 (810 MW) has a
-    contract and the least-cost case builds 6,048.7 MW there.
-  - A pool's capacity is split in proportion to `mw` rather than filling the contracted projects first, so in the
-    least-cost case Empire Wind 1 gets 1,039.1 MW, more than its contract.
-  - Community Offshore Wind bid 2.8 GW in two phases with different points of interconnection; the split isn't
-    public, so the table assumes half (1,400 MW) for each.
-  - Points of interconnection go to buses by borough or county (Brooklyn 81, Queens 82, Nassau 79, Suffolk 80), not
-    to the bus nearest by the buses' coordinates, which are approximate (the nearest bus to Gowanus by them is 82).
-    In the least-cost case J's offshore wind is 2,835.1 MW at bus 81 and 3,213.6 MW at bus 82; test_run has 3,024 MW
-    at each. Decision 3 of 2026-12-07 records that buses matter less than zones, because the interface limits are
-    the main binding constraints.
-  - GenX has no offshore wind in K, but the table lists K's projects so that a solution with offshore wind there can
-    be placed.
+  `<technology>_<site>`. `src/data/README.md` gives the table's sources.
+  - J has one site, Empire Wind 1 at bus 81, so all of J's offshore wind goes there: 6,048.7 MW in the least-cost
+    case, where test_run has 3,024 MW at each of buses 81 and 82. Decision 3 of 2026-12-07 records that buses matter
+    less than zones, because the interface limits are the main binding constraints.
+  - K's two sites, Sunrise Wind (924 MW) and South Fork Wind (132 MW), both connect at bus 80, so the split by `mw`
+    only decides how much of K's offshore wind takes each lease area's weather. The least-cost case has no offshore
+    wind in K.
+  - Points of interconnection go to buses by borough or county (Brooklyn 81, Suffolk 80), not to the bus nearest by
+    the buses' coordinates, which are approximate (the nearest bus to Gowanus by them is 82).
   - GenX offshore wind in a pool with no site is an error, as is a site whose bus is not one of the run's buses in
     the site's pool.
 - Storage, distributed solar and hydrogen are spread over each pool's buses in proportion to their baseline load

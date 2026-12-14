@@ -204,6 +204,9 @@ lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
         @test o.Name == ["offshorewind_class3_moderate_fixed_1_1.0_" * x for x in ("near", "far")]
         @test o.Pmax ≈ [150.0, 50.0] && o.bus_id == [4, 5] && all(==("lease"), o.source)
         @test (o.latitude, o.longitude) == ([40.5, 40.9], [-72.0, -71.0])     # the lease areas, not the buses
+        # with one site in the pool, all of the pool's offshore wind goes there
+        one = G.wind_solar(cap[1:1, :], make_buses(), G.WIND, ref; offshore=off[1:1, :])
+        @test one.Name == ["offshorewind_class3_moderate_fixed_1_1.0_near"] && one.Pmax ≈ [200.0] && one.bus_id == [4]
         # onshore wind is still spread by the reference run's capacity
         @test only(u[u.cls .== "onshore_wind_new", :Name]) == "landbasedwind_class4_moderate_1_5"
         # without a sites table, offshore wind is spread like the other wind
@@ -225,6 +228,7 @@ lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
         @test all(b -> haskey(zone, b), off.bus_id)
         @test [zone[b] for b in off.bus_id] == String.(off.zone)
         @test Set(off.zone) == Set(["J", "K"])
+        @test only(off[off.zone .== "J", :bus_id]) == 81                       # Empire Wind 1, at Gowanus
         @test all(>(0), off.mw)
         @test all(39.0 .< off.latitude .< 41.5) && all(-74.0 .< off.longitude .< -70.0)
     end

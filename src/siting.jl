@@ -8,9 +8,10 @@
 #   (CPAs) takes, for the weather series, the capacity-weighted centroid of its cluster's CPAs assigned to its bus.
 #   Each offshore wind unit at a lease site takes the centroid of the lease area.
 # - Offshore wind (2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's lease sites in
-#   data/offshore_sites.csv, in proportion to the sites' mw column. Each site's unit sits at the bus of its point of
-#   interconnection. GenX offshore wind in a pool with no lease site is an error. Without a sites table, offshore wind
-#   is spread like the other wind (the rule for other wind and utility solar, below).
+#   data/offshore_sites.csv (the projects with a contract or in operation), in proportion to the sites' mw column.
+#   GenX's capacity sets each pool's total; the sites only say where it goes. Each site's unit sits at the bus of its
+#   point of interconnection. GenX offshore wind in a pool with no lease site is an error. Without a sites table,
+#   offshore wind is spread like the other wind (the rule for other wind and utility solar, below).
 # - Storage, distributed solar (distributed_generation and rooftop PV) and hydrogen, retrofits included, are spread
 #   over each pool's buses in proportion to their baseline load (split_by_bus_load). Buses with no baseline load get
 #   none. With within_zone="anchor", the rules of 2026-12-08 apply instead: storage and distributed solar go to each

@@ -7,17 +7,17 @@ last Python version; on the cases in Parity with the Python version, the Julia v
 
 ## Purpose
 
-GenX plans capacity for eight New York zones (two of them, C&E and G-I, combine NYISO load zones). ACORN.jl dispatches
-individual units at the buses of a reduced NYgrid network; it implements ACORN, a model of the New York State power
-system, in Sienna. This package covers the capacity side of that translation (which units a run has, their size, zone
-and bus) and the hourly limits on ACORN's interconnect Sources. For runs that represent ISO-NE, PJM and IESO by their
-own load and generators on their external buses rather than as Sources (the `"neighbors": "nodes"` option of ACORN.jl
-v0.2.0 and later), it also
-writes those regions' generators, each region's load shares over its buses, and the monthly factors by which ACORN
-scales their load. Hourly series that depend on weather (wind and solar capacity factors, hydro, load) are to come from
-a separate repository, which will read the site list (`sites.csv`) that `build` writes. Until then, `series` gives each
-wind and solar unit the series of the nearest unit of the same kind in the reference run (the ACORN run a new run starts
-from, such as `test_run`), so that a run can go ahead.
+GenX plans capacity for eight New York zones (two of them, C&E and G-I, combine NYISO load zones). In the rest of this
+README, a pool is named by its GenX zone and covers that zone's NYISO load zones. ACORN.jl dispatches individual units
+at the buses of a reduced NYgrid network; it implements ACORN, a model of the New York State power system, in Sienna.
+This package covers the capacity side of that translation (which units a run has, their size, zone and bus) and the
+hourly limits on ACORN's interconnect Sources. For runs that represent ISO-NE, PJM and IESO by their own load and
+generators on their external buses rather than as Sources (the `"neighbors": "nodes"` option of ACORN.jl v0.2.0 and
+later), it also writes those regions' generators, each region's load shares over its buses, and the monthly factors by
+which ACORN scales their load. Hourly series that depend on weather (wind and solar capacity factors, hydro, load) are
+to come from a separate repository, which will read the site list (`sites.csv`) that `build` writes. Until then,
+`series` gives each wind and solar unit the series of the nearest unit of the same kind in the reference run (the ACORN
+run a new run starts from, such as `test_run`), so that a run can go ahead.
 
 ### Differences from acorn-julia
 
@@ -100,7 +100,7 @@ a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
 | `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
 | `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
-| `offshore_sites.csv` | the offshore wind projects in zones J and K that hold a contract or are operating: BOEM lease, lease-area centroid, ACORN bus of the point of interconnection and capacity (used by `build` to place offshore wind) | written for this package from BOEM's lease, phase-area and cable-interconnection GIS layers (public domain) and NYSERDA's announcements; `src/data/README.md` lists them |
+| `offshore_sites.csv` | the offshore wind projects whose points of interconnection are in zone J or K and that have a contract or are operating: BOEM lease, lease-area centroid, ACORN bus of the point of interconnection and capacity (used by `build` to place offshore wind) | written for this package from BOEM's lease, phase-area and cable-interconnection GIS layers (public domain) and NYSERDA's, Ørsted's and Equinor's announcements; `src/data/README.md` lists them |
 
 `src/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright notice, and lists
 the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
@@ -193,14 +193,14 @@ GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` c
 at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
 
-Offshore wind goes to the lease sites in `src/data/offshore_sites.csv`, the projects in zones J and K that hold a
-contract or are operating. GenX's capacity sets each pool's total. Each GenX offshore wind cluster in a pool is split
-over the pool's sites in proportion to the table's `mw`, and each site's unit sits at the bus of its point of
-interconnection, with the lease area's centroid as its coordinates for the weather series. Zone J has one site,
-Empire Wind 1 at bus 81, so in the least-cost solution of the inputs_p3 base study all 6,048.7 MW of J's offshore
-wind goes there. `--offshore-sites` gives another table, and `--offshore-sites none` spreads offshore wind over the
-pool's buses like the other wind. `build` stops with an error if GenX has offshore wind in a pool with no lease site
-in the table.
+Offshore wind goes to the lease sites in `src/data/offshore_sites.csv`: the offshore wind projects whose points of
+interconnection are in zone J or K and that have a contract or are operating. GenX's capacity sets each pool's total.
+Each GenX offshore wind cluster in a pool is split over the pool's sites in proportion to the table's `mw`, one unit per
+cluster and site. A site's units sit at the bus of its point of interconnection and take the lease area's centroid as
+their coordinates for the weather series. Zone J has one site, Empire Wind 1 at bus 81, so in the least-cost solution of
+the inputs_p3 base study all 6,048.7 MW of J's offshore wind goes there. `--offshore-sites` gives another table, and
+`--offshore-sites none` spreads offshore wind over the pool's buses like the other wind. `build` stops with an error if
+GenX has offshore wind in a pool with no lease site in the table.
 
 Without `--transmission`, a run keeps the reference run's interface and interconnect limits (in `test_run`,
 nygrid2sienna's 2040 interface limits). With it, `build` adds the solution's transmission builds to nygrid2sienna's

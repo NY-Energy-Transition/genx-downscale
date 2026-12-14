@@ -29,13 +29,13 @@ Reference data for the package's functions (files in `src/`).
   ACORN's `runs/test_run/config/gen/nuclear_config.csv` has them (commit f1d2d07 of NY-Energy-Transition/ACORN.jl),
   with each unit's PTID added from `goldbook_2026_in_service.csv`. `siting.jl` retires them oldest first, by their
   in-service dates in that file.
-- `offshore_sites.csv`: the offshore wind projects in zones J and K that hold a contract or are operating, one row
-  per project, for `siting.jl`. GenX's offshore wind capacity sets each pool's total, and the table says where it
-  goes: `build` splits each GenX offshore wind cluster over its pool's rows in proportion to `mw`, places each row's
-  unit at `bus_id` and gives it the row's `latitude` and `longitude` for the weather series. Zone J has one row
-  (Empire Wind 1), so all of J's offshore wind goes there. Projects without a contract are left out (decision of
-  2026-12-14 in `docs/design.md`). Written for this package on 2026-12-14 from the sources below; the `source` column
-  says which source gives each row's POI and `mw`.
+- `offshore_sites.csv`: one row for each offshore wind project whose point of interconnection (POI) is in zone J or K
+  and that has a contract or is operating, for `siting.jl`. GenX's offshore wind capacity sets each pool's total (a pool
+  is named by its GenX zone and covers that zone's NYISO load zones), and the table says where it goes: `build` splits
+  each GenX offshore wind cluster over its pool's rows in proportion to `mw`, one unit per cluster and row, places those
+  units at the row's `bus_id` and gives them the row's `latitude` and `longitude` for the weather series. Projects with
+  canceled contracts or without an award are left out (decision of 2026-12-14 in `docs/design.md`). Written for this
+  package on 2026-12-14 from the sources below; the `source` column says which source gives each row's POI and `mw`.
   - `latitude`, `longitude`: the area-weighted centroid of the lease area, computed on a local equirectangular
     projection, from BOEM's Offshore Wind Lease Outlines layer
     (https://services7.arcgis.com/G5Ma95RzqJRPKsWL/ArcGIS/rest/services/Wind_Lease_Boundaries__BOEM_/FeatureServer/8,

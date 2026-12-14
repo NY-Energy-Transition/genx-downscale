@@ -189,17 +189,19 @@ GenX left unchanged (StartCap = EndCap).
 - Offshore wind (decision of 2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's rows of
   `src/data/offshore_sites.csv` in proportion to their `mw`, one unit per cluster and site, named
   `<technology>_<site>`. `src/data/README.md` gives the table's sources. Its choices:
-  - It lists projects whose contracts ended or that won no award (Beacon Wind 1, Empire Wind 2, Attentive Energy One,
-    Community Offshore Wind and Excelsior Wind) as well as those built or under construction, because in J only
-    Empire Wind 1 (810 MW) has a contract and the least-cost case builds 6,048.7 MW there.
+  - It lists projects whose contracts ended (Beacon Wind 1 and Empire Wind 2) or that hold no final award (Attentive
+    Energy One, Community Offshore Wind and Excelsior Wind, provisionally awarded in NY3 on 2023-10-24 but never
+    contracted) as well as those built or under construction, because in J only Empire Wind 1 (810 MW) has a
+    contract and the least-cost case builds 6,048.7 MW there.
   - A pool's capacity is split in proportion to `mw` rather than filling the contracted projects first, so in the
     least-cost case Empire Wind 1 gets 1,039.1 MW, more than its contract.
-  - Community Offshore Wind bid 2.8 GW in two phases with different points of interconnection; each phase has half.
+  - Community Offshore Wind bid 2.8 GW in two phases with different points of interconnection; the split isn't
+    public, so the table assumes half (1,400 MW) for each.
   - Points of interconnection go to buses by borough or county (Brooklyn 81, Queens 82, Nassau 79, Suffolk 80), not
     to the bus nearest by the buses' coordinates, which are approximate (the nearest bus to Gowanus by them is 82).
     In the least-cost case J's offshore wind is 2,835.1 MW at bus 81 and 3,213.6 MW at bus 82; test_run has 3,024 MW
-    at each. Decision 3 of 2026-12-07 found that buses matter less than zones, because the interface limits are the
-    main binding constraints.
+    at each. Decision 3 of 2026-12-07 records that buses matter less than zones, because the interface limits are
+    the main binding constraints.
   - GenX has no offshore wind in K, but the table lists K's projects so that a solution with offshore wind there can
     be placed.
   - GenX offshore wind in a pool with no site is an error, as is a site whose bus is not one of the run's buses in

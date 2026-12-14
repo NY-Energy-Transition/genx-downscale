@@ -48,10 +48,10 @@ Reference data for the package's functions (files in `src/`).
     last edited 2024-10-09) for Empire Wind 1 (Gowanus) and 2 (Barrett), Sunrise Wind (Holbrook) and South Fork Wind
     (East Hampton); BOEM's Proposed or Installed Offshore Landings layer (same service root,
     `Offshore_Wind_-_Proposed_or_Installed_Offshore_Landings`, last edited 2024-11-08) for Beacon Wind 1 (Astoria;
-    that layer has the latitude and longitude of these rows swapped); Attentive Energy's public executive summary for
-    NYSERDA's 2024 solicitation, ORECRFP24-1 (Rainey 345 kV); RWE and National Grid's press release of 2024-10-18
-    (Community Offshore Wind: phase 1 at Vinegar Hill, Brooklyn, phase 2 at E.F. Barrett, Island Park); and
-    Vineyard Offshore's NY3 bid and its later public interconnection plan (Excelsior Wind: East Garden City, later
+    that layer swaps the latitude and longitude fields of Beacon Wind's rows); Attentive Energy's public executive
+    summary for NYSERDA's 2024 solicitation, ORECRFP24-1 (Rainey 345 kV); RWE and National Grid's press release of
+    2024-10-18 (Community Offshore Wind: phase 1 at Vinegar Hill, Brooklyn, phase 2 at E.F. Barrett, Island Park);
+    and Vineyard Offshore's NY3 bid and its later public interconnection plan (Excelsior Wind: East Garden City, later
     called Uniondale; both are in Nassau County).
   - `mw`: NYSERDA's award of 2024-02-29 in its fourth solicitation (Empire Wind 1, 810 MW; Sunrise Wind, 924 MW);
     NYSERDA's announcement of 2024-03-14 (South Fork Wind, 132 MW); NYSERDA's 2020 solicitation award (Beacon Wind 1,
@@ -66,9 +66,9 @@ Reference data for the package's functions (files in `src/`).
   - `bus_id`: the ACORN bus of the POI in the reduced NYgrid network (test_run's `bus_config.csv`). Zone J has two
     buses: 81 (GOETHALS, the 345 kV bus that the New Jersey ties feed) and 82 (AK-3, the J bus with a branch to Long
     Island's bus 79). Brooklyn POIs go to 81 (the Goethals-Gowanus 345 kV cables feed Gowanus) and Queens POIs to 82.
-    Zone K has two buses: 79 (RAV A-3, where Neptune lands, for Nassau POIs) and 80 (NORTHPORT, where the
-    Cross-Sound Cable lands, for Suffolk POIs). The buses' coordinates in `bus_config.csv` are approximate: the
-    nearest bus to Gowanus by those coordinates is 82.
+    Zone K has two buses: 79 (RAV A-3, where the network's Neptune link ends; for Nassau POIs) and 80 (NORTHPORT,
+    where the network's combined Northport-Norwalk and Cross-Sound Cable link, `NPX1385CSC`, ends; for Suffolk POIs).
+    The buses' coordinates in `bus_config.csv` are approximate: the nearest bus to Gowanus by those coordinates is 82.
 
   BOEM's GIS data are works of the US federal government, in the public domain
   (https://www.boem.gov/renewable-energy/mapping-and-data/renewable-energy-gis-data). NYSERDA's site refused

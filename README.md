@@ -100,7 +100,7 @@ a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
 | `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
 | `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
-| `offshore_sites.csv` | offshore wind projects with points of interconnection in zones J and K: BOEM lease, lease-area centroid, ACORN bus of the point of interconnection and capacity (used by `build` to place offshore wind) | written for this package from BOEM's lease, phase-area and cable-interconnection GIS layers (public domain) and NYSERDA and developer announcements; `src/data/README.md` lists them |
+| `offshore_sites.csv` | offshore wind projects with points of interconnection in zones J and K: BOEM lease, lease-area centroid, ACORN bus of the point of interconnection and capacity (used by `build` to place offshore wind) | written for this package from BOEM's lease, phase-area, cable-interconnection and offshore-landing GIS layers (public domain) and NYSERDA and developer announcements; `src/data/README.md` lists them |
 
 `src/data/README.md` gives the data sources and licenses in full, with nygrid2sienna's copyright notice, and lists
 the four gas units in `existing_thermal_fleet.csv` that have no Gold Book date.
@@ -193,7 +193,7 @@ GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` c
 at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
 for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
 
-Offshore wind goes to the lease areas in `src/data/offshore_sites.csv`. Each GenX offshore wind cluster in a pool is
+Offshore wind goes to the lease sites in `src/data/offshore_sites.csv`. Each GenX offshore wind cluster in a pool is
 split over the pool's lease sites in proportion to the table's `mw`, and each site's unit sits at the bus of its
 point of interconnection, with the lease area's centroid as its coordinates for the weather series. In the
 least-cost solution of the inputs_p3 base study, zone J's 6,048.7 MW goes to Empire Wind 1, Community Offshore Wind's

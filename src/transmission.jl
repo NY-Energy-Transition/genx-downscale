@@ -1,0 +1,155 @@
+# A GenX solution's transmission builds, added to the interface and interconnect limits of an ACORN run. The method
+# is in the docstring of `add_transmission`.
+
+default_line_map() = joinpath(DATA, "genx_line_map.csv")
+default_interface_limits() = joinpath(DATA, "interface_limits_2030.csv")
+
+"""Limits whose absolute value is this or more (MW) are unlimited in ACORN's interface table, where they appear as
+-9999."""
+const UNLIMITED_MW = 9999.0
+
+"""
+    read_expansion(path; case_id=nothing, iteration=nothing, mga=nothing)
+
+New transmission capacity (MW) of one GenX solution, as a Dict from line number to MW. `path` is a GenX case directory
+(its results/network_expansion.csv), that file, or an MGA study's combined table
+(combined_network_expansion_multIter_<p>.csv), from which one solution is chosen as in `read_capacity`.
+"""
+function read_expansion(path::AbstractString; case_id=nothing, iteration=nothing, mga=nothing)
+    file = isdir(path) ? joinpath(path, "results", "network_expansion.csv") : path
+    t = select_solution(read_any_table(file); case_id, iteration, mga)
+    length(unique(t.Line)) == nrow(t) || throw(ArgumentError("$file: a line appears twice in one solution"))
+    return Dict(Int(l) => Float64(x) for (l, x) in zip(t.Line, t.New_Trans_Capacity))
+end
+
+"""GenX's lines in Network.csv (or a case directory's system/Network.csv): columns line, path and existing_mw."""
+function genx_lines(network::AbstractString)
+    file = isdir(network) ? joinpath(network, "system", "Network.csv") : network
+    net = read_table(file)
+    net = net[.!ismissing.(net.transmission_path_name), :]
+    return DataFrame(line=Int.(net.Network_Lines), path=String.(pystr.(net.transmission_path_name)),
+                     existing_mw=Float64.(net.Line_Max_Flow_MW))
+end
+
+"""
+    add_transmission(expansion, run, out; network=nothing, case_id=nothing, iteration=nothing, mga=nothing,
+                     interface_limits=default_interface_limits(), line_map_path=default_line_map())
+
+Write `out`'s config/grid/interfaceflow_limits.csv and external_interconnects.csv: the interface table
+`interface_limits` and the reference run's external_interconnects.csv, with the new transmission of one GenX solution
+added to their limits.
+
+`interface_limits` defaults to nygrid2sienna's 2030 limits (`data/interface_limits_2030.csv`), not the 2040 limits of
+ACORN's `test_run`: the 2040 table's E to G limit is 1,000 MW above the 2030 table's, and that increase may represent
+the line GenX can build from C&E to G-I, which adding a build to the 2040 limits would count twice. It must list the
+same interfaces (`index` and `zones`) as the reference run's interfaceflow_limits.csv, since the reference run's
+interfaceflow_mapping.csv defines them; pass the reference run's own table to start from its limits.
+
+`expansion` is read by `read_expansion` (a case directory, its network_expansion.csv, or an MGA combined table with
+the solution chosen by `case_id`, `iteration` and `mga`). `network` is GenX's Network.csv or the case directory that
+holds it; it defaults to `expansion` when that is a case directory.
+
+`line_map_path` (default `data/genx_line_map.csv`) says where each GenX line goes, one row per ACORN limit it changes.
+Its `table` column is one of:
+- `interface`: an interface of interfaceflow_limits.csv; `target` is the interface's `zones` label (nygrid2sienna's
+  table, ACORN's default). The line's new capacity times `share` widens both of the interface's limits; a limit whose
+  absolute value is 9,999 MW or more stays as it is (unlimited).
+- `interconnect` with `how` = `add`: an interconnect row of external_interconnects.csv; `target` is its Source name
+  (Source_<name>_<bus_id>, as in `sources`). The line's new capacity times `share` widens both of its limits. The new
+  capacity of GenX's two lines to PJM_Rest is split over three PJM rows in the shares of `genx_tie_map.csv`.
+- `interconnect` with `how` = `total`: the row's limits are set to ± `share` times GenX's existing plus new capacity.
+  This is for CHPE, which GenX has at 0 MW existing and builds, and which ACORN's HQ_J interconnect already includes.
+- `none`: a line ACORN doesn't model (inside PJM, Hydro-Québec to ISO-NE, IESO to Hydro-Québec).
+
+New capacity is rounded to 0.1 MW, which sets the solver's values of 1e-5 MW and less to 0. A line that has new
+capacity but no row in the map raises an error. The limits always start from `interface_limits` and the reference
+run's external_interconnects.csv, so building a run again doesn't add the builds twice. For the same reason `out` must
+differ from `run`: writing into the reference run would change the table the next build starts from.
+
+Also writes `out`/config/grid/transmission_expansion.csv: each line with new capacity (or a `total` row), the ACORN
+limit it changes and by how much (MW, the change in the upper limit).
+"""
+function add_transmission(expansion::AbstractString, run::AbstractString, out::AbstractString; network=nothing,
+                          case_id=nothing, iteration=nothing, mga=nothing,
+                          interface_limits::AbstractString=default_interface_limits(),
+                          line_map_path=default_line_map())
+    if network === nothing
+        isdir(expansion) || throw(ArgumentError("network (GenX's Network.csv or its case directory) is needed when " *
+                                                "the expansion table isn't a case directory"))
+        network = expansion
+    end
+    isdir(out) && realpath(out) == realpath(run) &&
+        throw(ArgumentError("out must differ from the reference run, whose limits the builds are added to"))
+    new = read_expansion(expansion; case_id, iteration, mga)
+    lines = genx_lines(network)
+    unknown = setdiff(keys(new), lines.line)
+    isempty(unknown) ||
+        throw(ArgumentError("lines in the expansion table but not in Network.csv: $(sort(collect(unknown)))"))
+    linemap = read_table(line_map_path; types=Dict("target" => String, "how" => String, "note" => String))
+
+    ref = joinpath(run, "config", "grid")
+    reflim = read_table(joinpath(ref, "interfaceflow_limits.csv"))
+    lim = read_table(interface_limits)
+    for (t, file) in ((reflim, joinpath(ref, "interfaceflow_limits.csv")), (lim, interface_limits))
+        "zones" in names(t) || throw(ArgumentError("$file has no zones column to find the interfaces by"))
+    end
+    labels(t) = [(Int(i), String(strip(pystr(z)))) for (i, z) in zip(t.index, t.zones)]
+    labels(lim) == labels(reflim) ||
+        throw(ArgumentError("$interface_limits and $(joinpath(ref, "interfaceflow_limits.csv")) list different " *
+                            "interfaces (index and zones)"))
+    ext = read_table(joinpath(ref, "external_interconnects.csv"))
+    lb, ub = Float64.(lim.rating_lb), Float64.(lim.rating_ub)
+    lo, hi = Float64.(ext.if_min_mw), Float64.(ext.if_max_mw)
+    interface = Dict(String(strip(pystr(z))) => i for (i, z) in enumerate(lim.zones))
+    source = Dict("Source_$(n)_$(b)" => i for (i, (n, b)) in enumerate(zip(ext.name, ext.bus_id)))
+    lookup(d, key, file) = haskey(d, key) ? d[key] : throw(ArgumentError("$line_map_path: $key is not in $file"))
+
+    report = DataFrame(line=Int[], genx_line=String[], new_mw=Float64[], table=String[], target=String[],
+                       change_mw=Float64[], note=String[])
+    for r in eachrow(lines)
+        mw = round(get(new, r.line, 0.0); digits=1)
+        rows = linemap[linemap.genx_line .== r.path, :]
+        nrow(rows) == 0 && mw > 0 &&
+            throw(ArgumentError("GenX line $(r.path) gains $mw MW but isn't in $line_map_path"))
+        for m in eachrow(rows)
+            how = coalesce(m.how, "")
+            (mw > 0 || how == "total") || continue
+            change = 0.0
+            if m.table == "interface"
+                how == "add" || throw(ArgumentError("$line_map_path: an interface takes how = add, not $how"))
+                i = lookup(interface, m.target, "interfaceflow_limits.csv's zones")
+                change = abs(ub[i]) < UNLIMITED_MW ? m.share * mw : 0.0
+                ub[i] += change
+                abs(lb[i]) < UNLIMITED_MW && (lb[i] -= m.share * mw)
+            elseif m.table == "interconnect"
+                i = lookup(source, m.target, "external_interconnects.csv")
+                if how == "add"
+                    change = m.share * mw
+                    hi[i] += change
+                    lo[i] -= change
+                elseif how == "total"
+                    cap = m.share * (r.existing_mw + mw)
+                    change = cap - hi[i]
+                    hi[i], lo[i] = cap, 0.0 - cap       # not -0.0 when cap is 0
+                else
+                    throw(ArgumentError("$line_map_path: unknown how $how for $(r.path)"))
+                end
+            elseif m.table != "none"
+                throw(ArgumentError("$line_map_path: unknown table $(m.table) for $(r.path)"))
+            end
+            push!(report, (r.line, r.path, mw, m.table, coalesce(m.target, ""), change, coalesce(m.note, "")))
+        end
+    end
+
+    lim.rating_lb, lim.rating_ub = lb, ub
+    ext.if_min_mw, ext.if_max_mw = lo, hi
+    grid = joinpath(out, "config", "grid")
+    write_table(joinpath(grid, "interfaceflow_limits.csv"), lim)
+    write_table(joinpath(grid, "external_interconnects.csv"), ext)
+    write_table(joinpath(grid, "transmission_expansion.csv"), report; float_format="%.1f")
+    changed = report[report.change_mw .!= 0, :]
+    println("transmission: " * (nrow(changed) == 0 ? "no limits changed" :
+            join(["$(r.target) $(r.change_mw > 0 ? "+" : "")$(pyformat("%.1f", r.change_mw)) MW"
+                  for r in eachrow(changed)], ", ")))
+    return report
+end

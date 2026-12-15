@@ -1,0 +1,30 @@
+genx_line,table,target,how,share,note
+NENG_Rest_to_NY_Z_D,interconnect,Source_NEISO_37,add,1,
+NENG_Rest_to_NY_Z_F,interconnect,Source_NEISO_37,add,1,
+NENG_Rest_to_NY_Z_G-I,interconnect,Source_NEISO_37,add,1,
+NENG_Rest_to_NY_Z_K,interconnect,Source_NEISO_HVDC_80,add,1,ACORN's NEISO_HVDC (the Cross-Sound Cable)
+NY_Z_A_to_NY_Z_B,interface,A-B,add,1,
+NY_Z_A_to_PJM_Rest,interconnect,Source_PJM_66,add,0.105882,new capacity split over the PJM Sources as in genx_tie_map.csv
+NY_Z_A_to_PJM_Rest,interconnect,Source_PJM_67,add,0.221849,
+NY_Z_A_to_PJM_Rest,interconnect,Source_PJM_75,add,0.672269,
+NY_Z_B_to_NY_Z_C&E,interface,B-C,add,1,
+NY_Z_C&E_to_NY_Z_D,interface,D-E,add,1,
+NY_Z_C&E_to_NY_Z_F,interface,E-F,add,1,
+NY_Z_C&E_to_NY_Z_F,interface,E-F+E-G,add,1,Central East
+NY_Z_C&E_to_NY_Z_G-I,interface,E-G,add,1,
+NY_Z_C&E_to_NY_Z_G-I,interface,E-F+E-G,add,1,Central East
+NY_Z_C&E_to_PJM_Rest,interconnect,Source_PJM_66,add,0.105882,
+NY_Z_C&E_to_PJM_Rest,interconnect,Source_PJM_67,add,0.221849,
+NY_Z_C&E_to_PJM_Rest,interconnect,Source_PJM_75,add,0.672269,
+NY_Z_F_to_NY_Z_G-I,interface,F-G,add,1,
+NY_Z_G-I_to_NY_Z_J,interface,I-J,add,1,
+NY_Z_G-I_to_NY_Z_K,interface,I-K,add,1,
+NY_Z_J_to_NY_Z_K,interface,K-J,add,1,
+NY_Z_K_to_PJM_East,interconnect,Source_PJM_HVDC_Neptune_79,add,1,Neptune
+PJM_East_to_PJM_Rest,none,,,0,inside PJM (one region in ACORN)
+HQ_to_NENG_Rest,none,,,0,ACORN has no line from Hydro-Québec to ISO-NE
+HQ_to_NY_Z_D,interconnect,Source_HQ_D_48,add,1,
+HQ_to_NY_Z_J,interconnect,Source_HQ_J_81,total,1,CHPE: 0 MW existing in GenX; already in ACORN's interconnect
+IESO_to_NY_Z_A,interconnect,Source_IESO_54,add,1,
+IESO_to_NY_Z_D,interconnect,Source_IESO_54,add,1,
+IESO_to_HQ,none,,,0,ACORN has no line from IESO to Hydro-Québec

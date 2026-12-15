@@ -97,7 +97,7 @@ a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 | `goldbook_2026_in_service.csv` | zone, PTID, station-unit name and in-service date of the 688 units in Table III-2 (III-2a and III-2b), written by `goldbook`; `gas` retires gas units in order of these dates by default | NYISO's 2026 Load & Capacity Data report (Gold Book, https://www.nyiso.com/load-capacity-data-report-gold-book-) |
 | `goldbook_ptid_aliases.csv` | PTIDs in `existing_thermal_fleet.csv` whose plants the 2026 Gold Book lists under other PTIDs, each mapped to the PTID of the plant's first unit | the 2026 Gold Book |
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
-| `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study |
+| `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source or, for the PJM ties that GenX's network lacks (HTP, Linden VFT and Ramapo), the Source's fixed import and export limits (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study; the fixed limits follow Vivek Srikrishnan's decision of 2026-12-14 (`docs/design.md`) |
 | `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
 | `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
 | `offshore_sites.csv` | the offshore wind projects whose points of interconnection are in zone J or K and that have a contract or are operating: BOEM lease, lease-area centroid, ACORN bus of the point of interconnection and capacity (used by `build` to place offshore wind) | written for this package from BOEM's lease, phase-area and cable-interconnection GIS layers (public domain) and NYSERDA's, Ørsted's and Equinor's announcements; `src/data/README.md` lists them |
@@ -189,9 +189,14 @@ The `tie_limits` and `thermal_formulation` keys are in the `derating-genx-ties` 
 Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<ACORN.jl>/runs/<run>/time_series` in ACORN.jl's `config.env` and run
 `./run_simulation.sh` (`config.env` sets both, so values given on the command line are overwritten).
 
-GenX has no line for the HTP and Linden VFT ties into New York City, so `ties` caps ACORN's `PJM_HTP_VFT` Source
-at 0. For a sensitivity run, `--fixed-cap Source_PJM_HTP_VFT_81=975` sets it to 975 MW in every hour instead (660 MW
-for HTP and 315 MW for Linden VFT, as PJM lists them), with the other Sources still following GenX.
+GenX's network has no line for three of the ties between PJM and New York: the Hudson Transmission Project (HTP) and the
+Linden VFT into J, and the Ramapo tie into G-I. `ties` gives their Sources fixed limits in every hour instead of GenX's
+flows, from the columns `fixed_import_mw` and `fixed_export_mw` of `src/data/genx_tie_map.csv` (decision of 2026-12-14
+in `docs/design.md`). `PJM_HTP_VFT` at bus 81 imports up to 1,230 MW (HTP's 915 MW, imports only, and Linden VFT's 315
+MW) and exports up to 315 MW. `PJM` at bus 75 (Ramapo) carries up to 1,000 MW each way. The flows on GenX's two lines to
+PJM_Rest, from A and C&E, go to ACORN's two western PJM Sources, at buses 66 and 67, in proportion to their static
+limits (315 and 660 MW). For a sensitivity run, `--fixed-cap SOURCE=MW` sets one Source's cap in both directions in
+every hour, in place of GenX's flows or the tie map's fixed limits.
 
 Offshore wind goes to the lease sites in `src/data/offshore_sites.csv`: the offshore wind projects whose points of
 interconnection are in zone J or K and that have a contract or are operating. GenX's capacity sets each pool's total.
@@ -277,8 +282,10 @@ test/parity/genx_lc.sh <ACORN.jl checkout> <genx_lc simulation.json> <GenX case 
     <load series dir> <python run> <out>
 ```
 
-Both checks build with `--offshore-sites none`, because the Python version had no lease sites and spread offshore
-wind over each pool's buses like the other wind.
+Both checks build with `--offshore-sites none`, because the Python version had no lease sites and spread offshore wind
+over each pool's buses like the other wind. They run `ties` with `--tie-map test/parity/genx_tie_map_python.csv`, the
+Python version's tie map, which caps HTP and Linden VFT at 0 and splits the PJM_Rest lines over three PJM Sources,
+Ramapo's included.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

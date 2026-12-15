@@ -16,7 +16,7 @@ jl -e 'include(ARGS[1]); Fixture.write_fixture(ARGS[2], ARGS[3])' "$HERE/fixture
 grep -v '^#' "$HERE/cases.txt" | while read -r case command args; do
     [ -n "$case" ] || continue
     mkdir -p "$SCRATCH/outputs/$case"
-    args=${args//\{in\}/$SCRATCH/inputs}; args=${args//\{out\}/$SCRATCH/outputs/$case}
+    args=${args//\{in\}/$SCRATCH/inputs}; args=${args//\{out\}/$SCRATCH/outputs/$case}; args=${args//\{parity\}/$HERE}
     # shellcheck disable=SC2086
     uv run -q --project "$PY" python -m "genx_tools.$command" $args > "$SCRATCH/logs/$case.$command.log"
 done

@@ -4,13 +4,14 @@ module Parity
 
 using SHA
 
-"""The cases of cases.txt: a vector of (case, command, arguments) with {in} and {out} replaced."""
+"""The cases of cases.txt: a vector of (case, command, arguments) with {in}, {out} and {parity} (this directory)
+replaced."""
 function read_cases(path::AbstractString, inputs::AbstractString, outputs::AbstractString)
     cases = Tuple{String, String, Vector{String}}[]
     for line in readlines(path)
         (isempty(strip(line)) || startswith(line, "#")) && continue
         case, command, args... = split(line)
-        args = [replace(a, "{in}" => inputs, "{out}" => joinpath(outputs, case)) for a in args]
+        args = [replace(a, "{in}" => inputs, "{out}" => joinpath(outputs, case), "{parity}" => @__DIR__) for a in args]
         push!(cases, (String(case), String(command), args))
     end
     return cases

@@ -1,5 +1,5 @@
-# Hourly import and export caps for ACORN's interconnect Sources, from GenX's least-cost external flows. The method is
-# in the docstring of `build_ties`.
+# Hourly import and export caps for ACORN's interconnect Sources, from GenX's least-cost external flows, or fixed
+# limits for the ties GenX's network lacks. The method is in the docstring of `build_ties`.
 
 """GenX zones z2 to z9 (the eight NY zones) in the least-cost run's Network.csv."""
 const NY_GENX_ZONES = 2:9
@@ -95,12 +95,35 @@ function match_days(local_load::AbstractVector, norm_peak::Real, gx; window::Int
     return rows
 end
 
+"""The GenX lines of a tie map row (empty if it names none)."""
+map_lines(row) = [String(x) for x in split(pystr(row.genx_lines), ";") if !isempty(x) && x != "nan"]
+
+"""
+    map_fixed(row)
+
+A tie map row's fixed limits, (import, export) in MW, or `nothing` if the row follows GenX's flows. A tie map
+without the columns `fixed_import_mw` and `fixed_export_mw` follows GenX's flows in every row. A row must give both
+limits or neither, neither limit may be negative, and a row with fixed limits must name no GenX lines.
+"""
+function map_fixed(row)
+    all(c -> c in names(row), ("fixed_import_mw", "fixed_export_mw")) || return nothing
+    import_mw, export_mw = row.fixed_import_mw, row.fixed_export_mw
+    ismissing(import_mw) && ismissing(export_mw) && return nothing
+    (ismissing(import_mw) || ismissing(export_mw)) &&
+        throw(ArgumentError("$(row.source): the tie map gives one of fixed_import_mw and fixed_export_mw; give both"))
+    isempty(map_lines(row)) || throw(ArgumentError("$(row.source): the tie map gives both GenX lines and fixed limits"))
+    (import_mw < 0 || export_mw < 0) && throw(ArgumentError("$(row.source): negative fixed limit in the tie map"))
+    return (Float64(import_mw), Float64(export_mw))
+end
+
 """
     tie_caps(gx, day_map, sources, tie_map; fixed=nothing)
 
-Hourly import and export caps (MW, local hours) for each Source. `fixed` maps a Source name to a cap in MW that
-replaces GenX's flows in every hour, for imports and exports alike, each still capped at the Source's static limit
-(for a sensitivity, such as a tie GenX does not model).
+Hourly import and export caps (MW, local hours) for each Source. A Source's row in `tie_map` either names GenX lines,
+whose summed flow times `share` sets its caps in each hour, or gives fixed limits (`fixed_import_mw` and
+`fixed_export_mw`) for every hour, for a tie that GenX's network lacks. `fixed` maps a Source name to a cap in MW that
+replaces GenX's flows or the row's fixed limits in every hour, for imports and exports alike (for a sensitivity run).
+Every cap is held to the Source's static limit.
 """
 function tie_caps(gx, day_map::AbstractDataFrame, sources::AbstractDataFrame, tie_map::AbstractDataFrame;
                   fixed=nothing)
@@ -114,13 +137,14 @@ function tie_caps(gx, day_map::AbstractDataFrame, sources::AbstractDataFrame, ti
     out = DataFrame()
     n = nrow(flows)
     for s in eachrow(sources)
-        if haskey(fixed, s.source)
-            out[!, "$(s.source)_import"] = fill(min(Float64(fixed[s.source]), s.import_mw), n)
-            out[!, "$(s.source)_export"] = fill(min(Float64(fixed[s.source]), s.export_mw), n)
+        row = tie_map[findfirst(==(s.source), tie_map.source), :]
+        limits = haskey(fixed, s.source) ? (Float64(fixed[s.source]), Float64(fixed[s.source])) : map_fixed(row)
+        if limits !== nothing
+            out[!, "$(s.source)_import"] = fill(min(limits[1], s.import_mw), n)
+            out[!, "$(s.source)_export"] = fill(min(limits[2], s.export_mw), n)
             continue
         end
-        row = tie_map[findfirst(==(s.source), tie_map.source), :]
-        lines = [String(x) for x in split(pystr(row.genx_lines), ";") if !isempty(x) && x != "nan"]
+        lines = map_lines(row)
         unknown = sort(setdiff(lines, gx.lines))
         isempty(unknown) || throw(ArgumentError("$(s.source): GenX lines not in Network.csv: $unknown"))
         total = zeros(n)                       # pandas sums the lines of each hour in order, from 0
@@ -141,16 +165,19 @@ min_hour(x::AbstractMatrix) = argmin(vec(sum(x; dims=1))) - 1
     build_ties(genx_dir, run_dir, ts_dir, year, out_dir; label=nothing, norm_peak=nothing, offset=-5,
                tie_map_path=nothing, window=45, fixed=nothing)
 
-Hourly import and export caps for ACORN's interconnect Sources, from GenX's least-cost external flows.
+Hourly import and export caps for ACORN's interconnect Sources, from GenX's least-cost external flows, or from the
+tie map's fixed limits for ties that GenX's network lacks.
 
 GenX solves representative days (30 in the inputs_p3 study). For each day of an ACORN weather year this picks the GenX
 day whose normalized New
-York net-load profile is closest among those within +-45 calendar days (`window`), and gives each Source GenX's flow
-on its mapped lines in that hour:
+York net-load profile is closest among those within +-45 calendar days (`window`), and gives each Source mapped to
+GenX lines the flow on those lines in that hour:
     import cap = min(static import, max(f, 0)),  export cap = min(static export, max(-f, 0)),
-where f is the mapped GenX flow into New York (MW). The map is src/data/genx_tie_map.csv (one row per Source: GenX lines
-whose flows are summed, and this Source's share of the sum). `fixed` (a Dict Source => MW) gives a Source one cap in
-every hour instead, for sensitivity runs (GenX has no line for PJM_HTP_VFT, so its cap is otherwise 0).
+where f is the mapped GenX flow into New York (MW). The map is src/data/genx_tie_map.csv, one row per Source: either
+GenX lines whose flows are summed and this Source's share of the sum, or fixed import and export limits for every
+hour, for a tie that GenX's network lacks (in the default map, the HTP, Linden VFT and Ramapo ties; decision of
+2026-12-14 in docs/design.md). `fixed` (a Dict Source => MW) gives a Source one cap in both directions in every hour,
+in place of GenX's flows or the map's fixed limits, for sensitivity runs.
 
 Load used for matching. GenX's Demand_data is New York net load (distributed PV is netted out). The ACORN load is built
 as FULL_SIMULATION.jl builds it: sum over components of scaling x zone series (participation factors sum to 1 in each
@@ -187,6 +214,13 @@ function build_ties(genx_dir::AbstractString, run_dir::AbstractString, ts_dir::A
     caps_local = tie_caps(gx, day_map, src, tie_map; fixed)
     for (name, mw) in something(fixed, Dict())
         println("  $name: fixed cap $(pyformat("%.0f", mw)) MW in every hour, in place of GenX's flows")
+    end
+    for name in src.source
+        haskey(something(fixed, Dict()), name) && continue
+        map_fixed(tie_map[findfirst(==(name), tie_map.source), :]) === nothing && continue
+        import_mw, export_mw = caps_local[1, "$(name)_import"], caps_local[1, "$(name)_export"]
+        println("  $name: caps from the tie map's fixed limits in every hour, import $(pyformat("%.0f", import_mw)) " *
+                "MW and export $(pyformat("%.0f", export_mw)) MW")
     end
     caps = DataFrame(circshift(Matrix(caps_local), (-offset, 0)), names(caps_local))
     hours = DateTime(2019, 1, 1):Hour(1):DateTime(2019, 12, 31, 23)

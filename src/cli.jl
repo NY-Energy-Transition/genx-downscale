@@ -52,7 +52,8 @@ function cli_settings(; testing::Bool=false)
                    "reference unit"
             action = :command
         "ties"
-            help = "hourly import and export caps for the interconnect Sources, from GenX's least-cost flows"
+            help = "hourly import and export caps for the interconnect Sources, from GenX's least-cost flows or the " *
+                   "tie map's fixed limits"
             action = :command
         "goldbook"
             help = "in-service dates of NY generators from the text of NYISO's Gold Book (pdftotext -layout)"
@@ -223,7 +224,8 @@ function cli_settings(; testing::Bool=false)
             default = -5
             help = "GenX local time minus UTC, hours"
         "--tie-map"
-            help = "tie map CSV (default src/data/genx_tie_map.csv)"
+            help = "tie map CSV: each Source's GenX lines and share, or its fixed limits (default " *
+                   "src/data/genx_tie_map.csv)"
         "--window-days"
             arg_type = Int
             default = 45
@@ -231,8 +233,8 @@ function cli_settings(; testing::Bool=false)
         "--fixed-cap"
             action = :append_arg
             metavar = "SOURCE=MW"
-            help = "a cap in MW for one Source in every hour, both directions, in place of GenX's flows, e.g. " *
-                   "Source_PJM_HTP_VFT_81=975 (repeatable)"
+            help = "a cap in MW for one Source in every hour, both directions, in place of GenX's flows or the " *
+                   "tie map's fixed limits, e.g. Source_PJM_75=1500 (repeatable)"
     end
 
     @add_arg_table! s["goldbook"] begin

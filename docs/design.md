@@ -160,6 +160,13 @@ polygons could be an optional extra.
    multi-scale climate variability on electricity prices in a renewable-dominated power grid. Renewable Energy.
    https://doi.org/10.1016/j.renene.2024.120013
 
+4. GenX's network has no line for the Hudson Transmission Project (HTP) or the Linden VFT, both from PJM_East into J, or
+   for the Ramapo tie from PJM into G-I. The GenX team said that the missing lines were not intended and are likely an
+   artifact of the regional aggregation. ACORN's Sources for these ties take the ties' physical limits in every hour
+   instead of GenX's flows: HTP 915 MW, from NYSERDA's expansion plan (NYISO's Technical Bulletin 223, recertified
+   2026-09-08, gives 660 MW; GenX does not model HTP, so it has no option to expand it), Linden VFT 315 MW and Ramapo
+   1,000 MW.
+
 ## Flexible demand (proposal; virtual battery chosen, for a later fork)
 
 In the least-cost case, New York's flexible demand is 1,200 MW of light-duty EV charging (`trans_light_duty_1`) and
@@ -232,6 +239,22 @@ GenX left unchanged (StartCap = EndCap).
 - Existing nuclear units are retired oldest first, by Gold Book in-service date, to GenX's existing nuclear in the
   pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.
+- PJM ties (decision of 2026-12-14): the fixed limits are the columns `fixed_import_mw` and `fixed_export_mw` of
+  `src/data/genx_tie_map.csv`, and `ties` holds each to the Source's static limit. `--fixed-cap` sets a Source's cap in
+  both directions, in place of GenX's flows or the tie map's fixed limits.
+  - The directions, to be confirmed: HTP carries imports only, as Technical Bulletin 223 says, and Linden VFT and Ramapo
+    have the same limit in both directions. HTP and Linden VFT share ACORN's Source at bus 81, so it imports up to 1,230
+    MW and exports up to 315 MW; Ramapo's Source, at bus 75, carries 1,000 MW each way.
+  - GenX's two lines to PJM_Rest, from A (550 MW) and C&E (500 MW), stand for the western ties. ACORN has two western
+    PJM Sources, both in zone C: bus 66 (WATERCURE, whose branch runs to Homer City; static limit 315 MW) and bus 67
+    (WRHL, whose branch runs to East Towanda; static limit 660 MW). The two lines' summed flow is split between them in
+    proportion to those static limits, so together they carry up to 975 MW of GenX's 1,050 MW. This replaces the Python
+    version's split over three Sources, which gave Ramapo's 2,000/2,975 (67%) of that flow. `build --transmission`
+    splits new capacity on these lines in the same shares (`src/data/genx_line_map.csv`).
+  - In the least-cost case, GenX has 1,763 MW of line capacity between PJM and New York in each direction (550, 500 and
+    660 MW, plus the 53 MW it builds from K to PJM_East). With these limits, ACORN's PJM Sources can import up to 3,865
+    MW in an hour and export up to 2,950 MW (weather year 2012, with Neptune at its static 660 MW). So ACORN can import
+    2,102 MW more from PJM than GenX planned with, all of it on the three ties that GenX's network lacks.
 
 ## Port to Julia (2026-12-13)
 

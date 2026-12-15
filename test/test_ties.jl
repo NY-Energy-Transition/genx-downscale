@@ -103,6 +103,36 @@ end
                      ArgumentError, "does not have")
     end
 
+    @testset "the tie map's fixed limits replace GenX's flows, each direction on its own" begin
+        gx = G.genx_days(make_genx())
+        sources = G.sources(DATA)
+        tie_map = empty_tie_map(sources)
+        tie_map.fixed_import_mw = Vector{Union{Missing, Float64}}(missing, nrow(tie_map))
+        tie_map.fixed_export_mw = Vector{Union{Missing, Float64}}(missing, nrow(tie_map))
+        i = findfirst(==("Source_PJM_HTP_VFT_81"), tie_map.source)
+        tie_map.fixed_import_mw[i], tie_map.fixed_export_mw[i] = 1230.0, 315.0
+        j = findfirst(==("Source_NEISO_HVDC_80"), tie_map.source)
+        tie_map.fixed_import_mw[j], tie_map.fixed_export_mw[j] = 900.0, 0.0
+        set_line!(tie_map, "Source_NEISO_37", "NENG_Rest_to_NY_Z_F", 1.0)
+        day_map = DataFrame(genx_rep=[1, 2])
+        caps = G.tie_caps(gx, day_map, sources, tie_map)
+        @test all(==(1230), caps.Source_PJM_HTP_VFT_81_import) && all(==(315), caps.Source_PJM_HTP_VFT_81_export)
+        @test all(==(530), caps.Source_NEISO_HVDC_80_import)              # held to the 530 MW static limit
+        @test all(==(0), caps.Source_NEISO_HVDC_80_export)
+        @test all(==(500), caps.Source_NEISO_37_import)                   # other rows still follow GenX
+        caps = G.tie_caps(gx, day_map, sources, tie_map; fixed=Dict("Source_PJM_HTP_VFT_81" => 975.0))
+        @test all(==(975), caps.Source_PJM_HTP_VFT_81_import) && all(==(975), caps.Source_PJM_HTP_VFT_81_export)
+        bad = copy(tie_map)
+        bad.genx_lines[i] = "HQ_to_NY_Z_J"
+        @test throws(() -> G.tie_caps(gx, day_map, sources, bad), ArgumentError, "both GenX lines and fixed limits")
+        bad = copy(tie_map)
+        bad.fixed_export_mw[i] = missing
+        @test throws(() -> G.tie_caps(gx, day_map, sources, bad), ArgumentError, "give both")
+        bad = copy(tie_map)
+        bad.fixed_import_mw[i] = -1.0
+        @test throws(() -> G.tie_caps(gx, day_map, sources, bad), ArgumentError, "negative")
+    end
+
     @testset "matched days stay within the window" begin
         gx = G.genx_days(make_genx())
         load = repeat(collect(range(0.5, 1.0; length=24)), 365) .* gx.peak
@@ -119,6 +149,20 @@ end
         shared = tie_map[.!ismissing.(tie_map.genx_lines), :]
         for g in groupby(shared, :genx_lines)
             @test isapprox(sum(g.share), 1.0; atol=1e-5)                  # shared lines are split in full
+        end
+    end
+
+    @testset "the default tie map: fixed PJM ties, and PJM_Rest to the western Sources" begin
+        tie_map = G.read_table(G.default_tie_map())
+        fixed = Dict(r.source => G.map_fixed(r) for r in eachrow(tie_map) if G.map_fixed(r) !== nothing)
+        @test fixed == Dict("Source_PJM_75" => (1000.0, 1000.0), "Source_PJM_HTP_VFT_81" => (1230.0, 315.0))
+        pjm_rest = tie_map[[!ismissing(x) && occursin("PJM_Rest", x) for x in tie_map.genx_lines], :]
+        @test pjm_rest.source == ["Source_PJM_66", "Source_PJM_67"]
+        @test isapprox(pjm_rest.share, [315, 660] ./ 975; atol=1e-6)    # in proportion to the static limits
+        line_map = G.read_table(G.default_line_map())                    # build --transmission uses the same shares
+        for line in ("NY_Z_A_to_PJM_Rest", "NY_Z_C&E_to_PJM_Rest")
+            rows = line_map[line_map.genx_line .== line, :]
+            @test Dict(zip(rows.target, rows.share)) == Dict(zip(pjm_rest.source, pjm_rest.share))
         end
     end
 end

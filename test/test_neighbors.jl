@@ -248,6 +248,63 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                      "expected columns region, bus_id and share")
     end
 
+    @testset "hydrogen at New York's cost" begin
+        fx6 = neighbor_fixture(scratch())
+        run6 = only(fx6.runs)
+        root = dirname(run6)
+        h2 = [("IESO_hydrogen_fframe_ct_moderate_0", 13, 700.0, 0.0),
+              ("PJM_East_hydrogen_hframe_cc_retrofitngcc_moderate_0", 10, 900.0, 0.0)]
+        rows = vcat(NB_RESULTS, h2)
+        table = joinpath(root, "genx_h2.csv")
+        CSV.write(table, DataFrame(Resource=first.(rows), Zone=Float64.(getindex.(rows, 2)),
+                                   EndCap=getindex.(rows, 3), EndEnergyCap=last.(rows), var"case id"="results",
+                                   Iter=0, MGA="Results"))
+        case = joinpath(root, "case")
+        mkpath(joinpath(case, "system"))
+        mkpath(joinpath(case, "resources"))
+        mkpath(joinpath(case, "results"))
+        fuels(price) = CSV.write(joinpath(case, "system", "Fuels_data.csv"),
+                                 DataFrame(Time_Index=0:3, No_fuel=0.0, hydrogen=vcat(0.0, price)))
+        fuels([29.26, 29.26, 29.26])
+        CSV.write(joinpath(case, "resources", "Thermal.csv"),
+                  DataFrame(Resource=["NY_Z_A_hydrogen_fframe_ct_moderate_0", "IESO_hydrogen_fframe_ct_moderate_0",
+                                      "PJM_East_hydrogen_hframe_cc_retrofitngcc_moderate_0"],
+                            Zone=[2, 13, 10], Heat_Rate_MMBTU_per_MWh=[1.0, 9.72, 6.08]))
+        CSV.write(joinpath(case, "results", "capacity.csv"),
+                  DataFrame(Resource=first.(rows), Zone=getindex.(rows, 2), EndCap=getindex.(rows, 3),
+                            EndEnergyCap=last.(rows)))
+
+        redirect_stdout(() -> build_neighbors(table, run6; load_dir=fx6.load_dir, years=[2001], genx_case=case),
+                        devnull)
+        th = nb_read(run6, "thermal_config.csv")
+        ct = nb_row(th, "IESO_hydrogen_fframe_ct_moderate_0_102")
+        @test (ct.UnitType, ct.FuelType, ct.HeatRateLM_1, ct.heat_rate) ==
+              ("Combustion Turbine", "Hydrogen", 9.72, 9.72)
+        @test ct.COST_1 ≈ 9.72 * 29.26 && ismissing(ct.fuel_price_column) && ct.Pmax ≈ 700 * 0.75
+        cc = nb_row(th, "PJM_East_hydrogen_hframe_cc_retrofitngcc_moderate_0_124")
+        @test (cc.UnitType, cc.heat_rate) == ("Combined Cycle", 6.08) && cc.COST_1 ≈ 6.08 * 29.26
+        @test nb_row(th, "IESO_Nuclear_1_103").COST_1 == 9.0                    # nuclear keeps its fixed cost
+
+        # a case directory as the table is its own case
+        out = joinpath(run6, "config", "neighbors", "thermal_config.csv")
+        before = read(out, String)
+        redirect_stdout(() -> build_neighbors(case, run6; load_dir=fx6.load_dir, years=[2001]), devnull)
+        @test read(out, String) == before
+
+        @test throws(() -> build_neighbors(table, run6; load_dir=fx6.load_dir, years=[2001]), ArgumentError,
+                     "give the GenX case (genx_case)")
+        @test G.hydrogen_costs(case, [("IESO", "hydrogen_fframe_ct_moderate_0")]) ==
+              Dict(("IESO", "hydrogen_fframe_ct_moderate_0") => (9.72, 9.72 * 29.26))
+        @test throws(() -> G.hydrogen_costs(case, [("ISONE", "hydrogen_fframe_ct_moderate_0")]), ArgumentError,
+                     "gives no heat rate for ISONE's hydrogen_fframe_ct_moderate_0")
+        fuels([29.26, 30.0, 29.26])
+        @test throws(() -> G.hydrogen_costs(case, [("IESO", "hydrogen_fframe_ct_moderate_0")]), ArgumentError,
+                     "the hydrogen price is not one number over time")
+        CSV.write(joinpath(case, "system", "Fuels_data.csv"), DataFrame(Time_Index=0:1, No_fuel=0.0))
+        @test throws(() -> G.hydrogen_costs(case, [("IESO", "hydrogen_fframe_ct_moderate_0")]), ArgumentError,
+                     "has no hydrogen column")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)

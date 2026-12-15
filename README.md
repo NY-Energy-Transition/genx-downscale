@@ -228,19 +228,22 @@ hours enter the monthly load factors:
 
 ```
 julia --project=. -m GenXTools neighbors --genx <study>/MGA_Combined_Results/combined_capacity_multIter_p3.csv \
-    --run <ACORN.jl>/runs/<run> --load-dir <load series dir> --years 1982-2019
+    --run <ACORN.jl>/runs/<run> --load-dir <load series dir> --years 1982-2019 --case <study>/Current_Policy_p3
 ```
 
 The regions are ISONE, PJM_East, PJM_Rest and IESO, with GenX's PJM_East zone on ACORN's buses 124 and 125 and its
 PJM_Rest zone on 132, 134 and 138. The run's `bus_config.csv` must give each external bus its region as its zone, as
 ACORN.jl's `test_run` does; `neighbors` stops with an error otherwise. Each region's load and capacity are split over
 its buses in proportion to their ties' ratings, so a bus without a tie to New York, such as Juniata (132), gets none.
-`--bus-shares <table>` sets the shares of the regions the table lists instead: its columns are region, bus_id and
-share, and each listed region's shares must sum to 1 over its own buses. Set `"neighbors"` to `"nodes"` and
-`"zonal_shedding"` to `true` in the run's `simulation.json`. ACORN also reads the neighbors' hourly load
-(`neighbor_load_<year>.csv`, with columns ISONE, PJM_East, PJM_Rest and IESO, as in NY-Energy-Transition/ny-load-model's
-release `data-2026-12-14`) and capacity factors (`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`,
-`neighbor_hydro_<year>.csv`) from `TIMESERIES_DIR`; this package does not write them.
+`--bus-shares <table>` sets the shares of the regions the table lists instead: its columns are region, bus_id and share,
+and each listed region's shares must sum to 1 over its own buses. The regions' hydrogen units cost what New York's do:
+each takes its GenX resource's heat rate (`resources/Thermal.csv`) and a marginal cost of that heat rate times the GenX
+case's hydrogen price (`system/Fuels_data.csv`), so a solution with hydrogen in a neighbor zone needs `--case` (the GenX
+case directory) when `--genx` is an MGA table. Set `"neighbors"` to `"nodes"` and `"zonal_shedding"` to `true` in the
+run's `simulation.json`. ACORN also reads the neighbors' hourly load (`neighbor_load_<year>.csv`, with columns ISONE,
+PJM_East, PJM_Rest and IESO, as in NY-Energy-Transition/ny-load-model's release `data-2026-12-14`) and capacity factors
+(`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`, `neighbor_hydro_<year>.csv`) from `TIMESERIES_DIR`; this
+package does not write them.
 
 To replace only a run's gas fleet, run `gas` on its own; it writes `thermal_config.csv` and its two reports. Each
 command's `--help` (`build`, `gas`, `series`, `ties`, `neighbors`, `goldbook`) lists its options and names the function
@@ -303,8 +306,10 @@ last digits.
 
 `neighbors` does not come from the Python package. It ports `neighbors.py`, a script written on 2026-12-13 for a set of
 61 test runs (the least-cost solution and the Min and Max solutions at Iter 1 to 30 of the inputs_p3 base study). On
-those runs, with load series from 1982 to 2019, it writes the same six files as the script, byte for byte. The script
-and the comparison are not in this repository.
+those runs, with load series from 1982 to 2019, it wrote the same six files as the script, byte for byte. Its hydrogen
+units have since taken their heat rates and costs from the GenX case (`docs/design.md`), so its `thermal_config.csv`
+now differs from the script's where a neighbor zone has hydrogen. The script and the comparison are not in this
+repository.
 
 ## Contribution Guidelines
 

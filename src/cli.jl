@@ -266,6 +266,9 @@ function cli_settings(; testing::Bool=false)
                    "or 1983)"
         "--bus-shares"
             help = "table of region, bus_id and share that replaces the tie-rating shares of the regions it lists"
+        "--case"
+            help = "GenX case directory, for the hydrogen units' heat rates (resources/Thermal.csv) and fuel price " *
+                   "(system/Fuels_data.csv); needed when --genx is an MGA table and the solution has hydrogen"
     end
     return s
 end
@@ -300,7 +303,8 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
         write_goldbook(a["text"], a["out"])
     elseif cmd == "neighbors"
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
-                        load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"])
+                        load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"],
+                        genx_case=a["case"])
     end
     return 0
 end

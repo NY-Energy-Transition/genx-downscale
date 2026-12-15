@@ -260,16 +260,17 @@ GenX left unchanged (StartCap = EndCap).
   tie to New York, so its tie-rating share of PJM_Rest's load and capacity is 0. Vivek also decided that day that the
   buses' shares of PJM_East's and PJM_Rest's load and capacity follow generation rather than tie ratings, so `neighbors`
   takes a table of shares (`--bus-shares`) for the regions it lists. The table is vsrikrish/ny-energy-transition's
-  `data/neighbors/pjm_bus_shares.csv`, from its `workflow/runs/pjm_bus_shares.jl`; with it, Juniata takes 0.248 of
-  PJM_Rest's load and capacity. Both regions' gas units take the NG_A2E price, as PJM's did. GenX's line from PJM_East
-  to PJM_Rest (9,980 MW existing) sets ACORN's interface between the two regions (`IF_14`, the six branches between
-  their buses) to its existing plus new capacity; the least-cost solution and all 61 rows of inputs_p3's MGA expansion
-  table build 798 MW, for 10,778 MW.
-- Neighbors' hydrogen (decision of 2026-12-14): the neighbor regions' hydrogen units cost what New York's do. Each takes
-  its GenX resource's Heat_Rate_MMBTU_per_MWh (9.72 for hydrogen_fframe_ct and 6.08 for hydrogen_hframe_cc, retrofits
-  included) and a COST_1 of that heat rate times the case's hydrogen price ($29.26/MMBtu in Current_Policy_p3):
-  $284.4/MWh for a CT and $177.9/MWh for a CC, where neighbors.py had fixed $150 and $100 with heat rates of 9.7 and
-  6.4. Nuclear and biomass keep their fixed costs.
+  `data/neighbors/pjm_bus_shares.csv` (branch pjm-split), from its `workflow/runs/pjm_bus_shares.jl`; with it, Juniata
+  takes 0.248 of PJM_Rest's load and capacity. Both regions' gas units take the NG_A2E price, as PJM's did. GenX's line
+  from PJM_East to PJM_Rest (9,980 MW existing) sets ACORN's interface between the two regions (`IF_14`, the six
+  branches between their buses) to its existing plus new capacity; the least-cost solution and all 61 rows of
+  inputs_p3's MGA expansion table build 798 MW, for 10,778 MW.
+- Neighbors' hydrogen (decision of 2026-12-14): Vivek decided that the neighbor regions' hydrogen units be costed on New
+  York's basis. They are priced as ACORN prices New York's, heat rate times hydrogen price with no variable O&M, but
+  each takes its GenX resource's Heat_Rate_MMBTU_per_MWh (9.72 for hydrogen_fframe_ct and 6.08 for hydrogen_hframe_cc,
+  retrofits included), where New York's units all take 6.08 (decision of 2026-12-08). At the case's hydrogen price
+  ($29.26/MMBtu in Current_Policy_p3) a combustion turbine costs $284.4/MWh and a combined cycle $177.9/MWh;
+  neighbors.py had fixed $150 and $100 with heat rates of 9.7 and 6.4. Nuclear and biomass keep their fixed costs.
 
 ## Port to Julia (2026-12-13)
 

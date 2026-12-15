@@ -292,7 +292,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test read(out, String) == before
 
         @test throws(() -> build_neighbors(table, run6; load_dir=fx6.load_dir, years=[2001]), ArgumentError,
-                     "give the GenX case (genx_case)")
+                     "give the GenX case (--case, or genx_case)")
         @test G.hydrogen_costs(case, [("IESO", "hydrogen_fframe_ct_moderate_0")]) ==
               Dict(("IESO", "hydrogen_fframe_ct_moderate_0") => (9.72, 9.72 * 29.26))
         @test throws(() -> G.hydrogen_costs(case, [("ISONE", "hydrogen_fframe_ct_moderate_0")]), ArgumentError,

@@ -267,8 +267,9 @@ function cli_settings(; testing::Bool=false)
         "--bus-shares"
             help = "table of region, bus_id and share that replaces the tie-rating shares of the regions it lists"
         "--case"
-            help = "GenX case directory, for the hydrogen units' heat rates (resources/Thermal.csv) and fuel price " *
-                   "(system/Fuels_data.csv); needed when --genx is an MGA table and the solution has hydrogen"
+            help = "GenX case directory, for the neighbor hydrogen units' heat rates (resources/Thermal.csv) and " *
+                   "fuel price (system/Fuels_data.csv); needed when --genx is an MGA table and the solution has " *
+                   "hydrogen in a neighbor zone"
     end
     return s
 end

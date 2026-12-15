@@ -29,3 +29,41 @@ Reference data for the package's functions (files in `src/`).
   ACORN's `runs/test_run/config/gen/nuclear_config.csv` has them (commit f1d2d07 of NY-Energy-Transition/ACORN.jl),
   with each unit's PTID added from `goldbook_2026_in_service.csv`. `siting.jl` retires them oldest first, by their
   in-service dates in that file.
+- `offshore_sites.csv`: one row for each offshore wind project whose point of interconnection (POI) is in zone J or K
+  and that has a contract or is operating, for `siting.jl`. GenX's offshore wind capacity sets each pool's total (a pool
+  is named by its GenX zone and covers that zone's NYISO load zones), and the table says where it goes: `build` splits
+  each GenX offshore wind cluster over its pool's rows in proportion to `mw`, one unit per cluster and row, places those
+  units at the row's `bus_id` and gives them the row's `latitude` and `longitude` for the weather series. Projects with
+  canceled contracts or without an award are left out (decision of 2026-12-14 in `docs/design.md`). Written for this
+  package on 2026-12-14 from the sources below; the `source` column says which source gives each row's POI and `mw`.
+  - `latitude`, `longitude`: the area-weighted centroid of the lease area, computed on a local equirectangular
+    projection, from BOEM's Offshore Wind Lease Outlines layer
+    (https://services7.arcgis.com/G5Ma95RzqJRPKsWL/ArcGIS/rest/services/Wind_Lease_Boundaries__BOEM_/FeatureServer/8,
+    last edited 2025-08-05). Some leases also have small polygons for export-cable easements, so the centroid is of
+    each lease's largest polygon. Lease OCS-A 0512 holds both Empire Wind 1 and Empire Wind 2, so Empire Wind 1's
+    centroid is that of its phase 1 area in BOEM's Project Phase Areas layer
+    (https://services7.arcgis.com/G5Ma95RzqJRPKsWL/arcgis/rest/services/Offshore_Wind_Proposed_Projects_Phase_Areas/FeatureServer/0,
+    last edited 2024-12-05).
+  - `poi`: BOEM's Proposed or Installed Cable Interconnections layer
+    (https://services7.arcgis.com/G5Ma95RzqJRPKsWL/ArcGIS/rest/services/Offshore_Wind_-_Proposed_or_Installed_Cable_Interconnections/FeatureServer,
+    last edited 2024-10-09): Gowanus for Empire Wind 1, Holbrook for Sunrise Wind and East Hampton for South Fork
+    Wind.
+  - `mw`: NYSERDA's awards of 2024-02-29 in its fourth solicitation, whose contracts were signed on 2024-06-04
+    (Empire Wind 1, 810 MW; Sunrise Wind, 924 MW), and NYSERDA's announcement of 2024-03-14 that South Fork Wind's 12
+    turbines (132 MW) were complete. LIPA buys South Fork Wind's power.
+  - `status`: as of 2026-12-14. South Fork Wind has operated since March 2024. Sunrise Wind delivered its first power
+    on 2026-12-10 and is expected to reach full operation in the second half of 2027 (Ørsted, reported by
+    offshoreWIND.biz on 2026-12-11). Empire Wind 1 is under construction: a preliminary injunction of 2026-01-15
+    stayed the Interior Department's suspension of 2025-12-22 (Equinor, 2026-01-15).
+  - `bus_id`: the ACORN bus of the POI in the reduced NYgrid network (test_run's `bus_config.csv`). Zone J has two
+    buses: 81 (GOETHALS, the 345 kV bus that the New Jersey ties feed) and 82 (AK-3, the J bus with a branch to Long
+    Island's bus 79). Gowanus, in Brooklyn, goes to 81, because the Goethals-Gowanus 345 kV cables feed it; the
+    buses' coordinates in `bus_config.csv` are approximate, and the nearest bus to Gowanus by them is 82. Zone K has
+    two buses: 79 (RAV A-3, where the network's Neptune link ends) and 80 (NORTHPORT, where the network's combined
+    Northport-Norwalk and Cross-Sound Cable link, `NPX1385CSC`, ends). Holbrook and East Hampton, both in Suffolk
+    County, go to 80.
+
+  BOEM's GIS data are works of the US federal government, in the public domain
+  (https://www.boem.gov/renewable-energy/mapping-and-data/renewable-energy-gis-data). NYSERDA's site refused
+  automated downloads on 2026-12-14, so NYSERDA's documents were read through search-engine summaries of them rather
+  than in full; the summaries gave the figures above.

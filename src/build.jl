@@ -17,7 +17,7 @@ written_rows(pool, group, mw) = DataFrame(pool=collect(String, pool), group=fill
               gas_method="oldest_first", seed=0, fuel_prices=nothing, pre_retire=nothing, split_combined=false,
               hydrogen_heat_rate=HYDROGEN_HEAT_RATE, hydrogen_fuel_price=HYDROGEN_FUEL_PRICE, nuclear_bus=nothing,
               within_zone="load", transmission=nothing, network=nothing,
-              interface_limits=default_interface_limits())
+              interface_limits=default_interface_limits(), offshore_sites=default_offshore_sites())
 
 Write an ACORN run's config/gen/ from one GenX solution: every generator and storage file.
 
@@ -25,7 +25,9 @@ Gas comes from `build_gas` and everything else from the siting rules (siting.jl)
 run, whose config/grid/, config/load/ and simulation.json are copied when the new run lacks them. Capacity is placed at
 the reference run's buses, using their baseline load. Wind and solar without CPA locations are spread over a pool's
 buses in proportion to the reference run's wind and utility solar capacity, and its hydro plants are scaled to GenX's
-hydro capacity.
+hydro capacity. Offshore wind goes to the lease sites of `offshore_sites` (by default data/offshore_sites.csv), at the
+bus of each site's point of interconnection and with the lease area's centroid for the weather series; with
+`offshore_sites=nothing` it is spread like the other wind.
 
 `transmission` is GenX's network_expansion.csv, its case directory, or an MGA study's combined_network_expansion
 table (read with the same `case_id`, `iteration` and `mga`). When it is given, `add_transmission` adds the solution's
@@ -40,14 +42,16 @@ Writes to <out>/config/gen/:
 - sites.csv: one row per unit that needs an hourly series (wind, utility and distributed solar, hydro), with its
   config file, class, GenX resource, pool, zone, bus, latitude and longitude for the weather series, and Pmax. The
   source column says how the unit was placed: cpa (from candidate project areas; cpas and max_km give the number of
-  CPAs and the largest CPA-to-bus distance), reference (in proportion to the reference run's units), even (evenly
+  CPAs and the largest CPA-to-bus distance), lease (offshore wind at a lease site), reference (in proportion to the
+  reference run's units), even (evenly
   over the pool's buses), bus load (in proportion to the buses' baseline load), bus (at a zone's largest-load bus,
   with within_zone="anchor") or reference plant (a scaled hydro plant). The weather repository reads this file;
 - capacity_check.csv: GenX's capacity and the capacity written, per pool and group of classes;
 - nuclear_report.csv and hydrogen_report.csv: the nuclear units kept and the gas units each hydrogen technology was
   matched to.
 
-Wind and solar units get new names (<technology>_<bus>, dpv_<bus>) that the reference run's series files lack; until
+Wind and solar units get new names (<technology>_<bus>, <technology>_<site> for offshore wind at a lease site,
+dpv_<bus>) that the reference run's series files lack; until
 the weather repository writes their series, `borrow_series` copies the series of the nearest reference unit.
 """
 function build_run(genx::AbstractString, run::AbstractString, out::AbstractString; cpa_path=nothing, case_id=nothing,
@@ -55,7 +59,8 @@ function build_run(genx::AbstractString, run::AbstractString, out::AbstractStrin
                    seed::Integer=0, fuel_prices=nothing, pre_retire=nothing, split_combined::Bool=false,
                    hydrogen_heat_rate=HYDROGEN_HEAT_RATE, hydrogen_fuel_price::Real=HYDROGEN_FUEL_PRICE,
                    nuclear_bus=nothing, within_zone::AbstractString="load", transmission=nothing, network=nothing,
-                   interface_limits::AbstractString=default_interface_limits())
+                   interface_limits::AbstractString=default_interface_limits(),
+                   offshore_sites=default_offshore_sites())
     gen = joinpath(out, "config", "gen")
     mkpath(gen)
     realpath(out) == realpath(run) || copy_reference(run, out)
@@ -88,7 +93,8 @@ function build_run(genx::AbstractString, run::AbstractString, out::AbstractStrin
                 "CPA in New York ($(pyformat("%.0f", np_sum(dropped.EndCap))) MW, spread over their pools' buses in " *
                 "proportion to the reference run's capacity instead)")
     end
-    wind = wind_solar(cap, buses, WIND, read_table(joinpath(ref, "wind_config.csv")), cpas)
+    offshore = offshore_sites === nothing ? nothing : read_offshore_sites(offshore_sites)
+    wind = wind_solar(cap, buses, WIND, read_table(joinpath(ref, "wind_config.csv")), cpas; offshore)
     upv = wind_solar(cap, buses, SOLAR, read_table(joinpath(ref, "solar_upv_config.csv")), cpas)
 
     unit_cols = ["Name", "bus_id", "zone", "latitude", "longitude", "Pmax"]

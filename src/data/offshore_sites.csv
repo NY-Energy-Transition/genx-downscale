@@ -1,0 +1,4 @@
+site,project,lease,zone,poi,bus_id,mw,latitude,longitude,status,source
+empire_wind_1,Empire Wind 1,OCS-A 0512,J,Gowanus 345 kV (Brooklyn),81,810,40.3209,-73.4054,under construction,POI: BOEM cable interconnections; mw: NYSERDA NY4 award 2024-02-29; centroid: BOEM phase area 1
+sunrise_wind,Sunrise Wind,OCS-A 0487,K,Holbrook (Suffolk),80,924,40.9824,-71.0516,under construction (first power 2026-12-10),POI: BOEM cable interconnections; mw: NYSERDA NY4 award 2024-02-29
+south_fork_wind,South Fork Wind,OCS-A 0517,K,East Hampton (Suffolk),80,132,41.0888,-71.1333,operating,POI: BOEM cable interconnections; mw: NYSERDA 2024-03-14

@@ -4,9 +4,14 @@
 # added while implementing them):
 #
 # - Every unit sits at a bus of the reference run (the ACORN run a new run starts from, such as test_run) and takes the
-#   bus's coordinates. The exception is new wind and solar placed from GenX's candidate project areas (CPAs): each such
-#   unit's coordinates, for the weather series, are the capacity-weighted centroid of its cluster's CPAs assigned to
-#   that bus.
+#   bus's coordinates. There are two exceptions. Each new wind or solar unit placed from GenX's candidate project areas
+#   (CPAs) takes, for the weather series, the capacity-weighted centroid of its cluster's CPAs assigned to its bus.
+#   Each offshore wind unit at a lease site takes the centroid of the lease area.
+# - Offshore wind (2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's lease sites in
+#   data/offshore_sites.csv (the projects with a contract or in operation), in proportion to the sites' mw column.
+#   GenX's capacity sets each pool's total; the sites only say where it goes. Each site's unit sits at the bus of its
+#   point of interconnection. GenX offshore wind in a pool with no lease site is an error. Without a sites table,
+#   offshore wind is spread like the other wind (the rule for other wind and utility solar, below).
 # - Storage, distributed solar (distributed_generation and rooftop PV) and hydrogen, retrofits included, are spread
 #   over each pool's buses in proportion to their baseline load (split_by_bus_load). Buses with no baseline load get
 #   none. With within_zone="anchor", the rules of 2026-12-08 apply instead: storage and distributed solar go to each
@@ -17,8 +22,8 @@
 #   the nearest bus of its pool by great-circle distance.
 # - Other wind and utility solar is spread over the pool's buses in proportion to the reference run's capacity of the
 #   same kind at each bus (wind_config.csv or solar_upv_config.csv), or evenly if the reference run has none of that
-#   kind in the pool: existing wind and solar, offshore wind (GenX's CPA table has no offshore clusters), clusters with
-#   no CPA in New York, and every new cluster when no CPA table is given.
+#   kind in the pool: existing wind and solar, offshore wind when no sites table is given (GenX's CPA table has no
+#   offshore clusters), clusters with no CPA in New York, and every new cluster when no CPA table is given.
 # - Hydrogen: each GenX hydrogen technology in a pool is matched to gas units. A retrofit is matched to the gas units
 #   that gas.jl retires in the same pool. New hydrogen, and retrofits in a pool where no gas retires, are matched to gas
 #   units sampled at random (with a seed) from the existing fleet: first units of the technology's type (combined
@@ -338,19 +343,58 @@ function spread_rows(r, buses::AbstractDataFrame, reference_mw::AbstractDict)
     bus, mw = by_reference(r.EndCap, cand, reference_mw)
     source = np_sum([Float64(get(reference_mw, b, 0.0)) for b in cand.bus_id]) > 0 ? "reference" : "even"
     return [(resource=r.resource, technology=r.technology, cls=r.cls, pool=r.genx_zone, bus_id=b,
-             latitude=cand.latitude[i], longitude=cand.longitude[i], Pmax=mw[i], source=source, cpas=0, max_km=NaN)
-            for (i, b) in enumerate(bus) if mw[i] > MIN_MW]
+             latitude=cand.latitude[i], longitude=cand.longitude[i], Pmax=mw[i], source=source, cpas=0, max_km=NaN,
+             site="") for (i, b) in enumerate(bus) if mw[i] > MIN_MW]
+end
+
+default_offshore_sites() = joinpath(DATA, "offshore_sites.csv")
+
+"""
+    read_offshore_sites(path=default_offshore_sites())
+
+The offshore wind lease sites of `path`: site, project, lease, zone, poi, bus_id, mw, latitude, longitude, status and
+source (data/README.md describes the bundled table), plus pool, the GenX zone of each site's NYISO zone. Only site,
+zone, bus_id, mw, latitude and longitude are required.
+"""
+function read_offshore_sites(path::AbstractString=default_offshore_sites())
+    s = read_table(path; types=Dict("zone" => String, "site" => String))
+    for c in ("site", "zone", "bus_id", "mw", "latitude", "longitude")
+        c in names(s) || throw(ArgumentError("$path has no $c column"))
+    end
+    allunique(s.site) || throw(ArgumentError("$path lists a site twice"))
+    all(>(0), s.mw) || throw(ArgumentError("$path: every site's mw must be positive"))
+    s.pool = pool_of.(String.(strip.(s.zone)))
+    return s
+end
+
+"""Rows that split one GenX offshore wind resource over its pool's lease sites in proportion to their mw, each at
+the bus of the site's point of interconnection and the coordinates of its lease area."""
+function lease_rows(r, sites::AbstractDataFrame, buses::AbstractDataFrame)
+    here = sites[sites.pool .== r.genx_zone, :]
+    nrow(here) == 0 && throw(ArgumentError("GenX has offshore wind in pool $(r.genx_zone) " *
+                                           "($(pyformat("%.1f", r.EndCap)) MW) but no lease site is in that pool"))
+    zone = bus_zone(buses)
+    for s in eachrow(here)
+        (haskey(zone, s.bus_id) && pool_of(zone[s.bus_id]) == r.genx_zone) ||
+            throw(ArgumentError("lease site $(s.site): bus $(s.bus_id) is not a bus of pool $(r.genx_zone) in the run"))
+    end
+    share = here.mw ./ np_sum(here.mw)
+    return [(resource=r.resource, technology=r.technology, cls=r.cls, pool=r.genx_zone, bus_id=Int(s.bus_id),
+             latitude=Float64(s.latitude), longitude=Float64(s.longitude), Pmax=r.EndCap * share[i], source="lease",
+             cpas=0, max_km=NaN, site=String(s.site)) for (i, s) in enumerate(eachrow(here))]
 end
 
 """
-    wind_solar(capacity, buses, classes, reference, cpas=nothing)
+    wind_solar(capacity, buses, classes, reference, cpas=nothing; offshore=nothing)
 
-Wind or utility solar units: one per GenX cluster and bus, with Name = <technology>_<bus>. `reference` is the
-reference run's wind_config.csv or solar_upv_config.csv; `cpas` is `read_cpas`' table or nothing. Columns: resource,
-technology, cls, pool, bus_id, latitude, longitude, Pmax, source, cpas, max_km, zone and Name.
+Wind or utility solar units: one per GenX cluster and bus, with Name = <technology>_<bus>, or, for offshore wind at a
+lease site, one per cluster and site, with Name = <technology>_<site>. `reference` is the reference run's
+wind_config.csv or solar_upv_config.csv; `cpas` is `read_cpas`' table or nothing; `offshore` is
+`read_offshore_sites`' table or nothing (offshore wind is then spread like other wind). Columns: resource,
+technology, cls, pool, bus_id, latitude, longitude, Pmax, source, cpas, max_km, site, zone and Name.
 """
 function wind_solar(capacity::AbstractDataFrame, buses::AbstractDataFrame, classes, reference::AbstractDataFrame,
-                    cpas=nothing)
+                    cpas=nothing; offshore=nothing)
     rows = NamedTuple[]
     placed = Set{String}()
     ref_mw = group_sum_dict(Int.(reference.bus_id), reference.Pmax)
@@ -365,22 +409,23 @@ function wind_solar(capacity::AbstractDataFrame, buses::AbstractDataFrame, class
                 w = s.mw
                 push!(rows, (resource=res, technology=split(res, "_"; limit=4)[4], cls=s.cls[1], pool=pool,
                              bus_id=b, latitude=np_average(s.latitude, w), longitude=np_average(s.longitude, w),
-                             Pmax=np_sum(w), source="cpa", cpas=nrow(s), max_km=maximum(s.km)))
+                             Pmax=np_sum(w), source="cpa", cpas=nrow(s), max_km=maximum(s.km), site=""))
             end
         end
     end
     rest = capacity[in(classes).(capacity.cls) .& .!in(placed).(capacity.resource) .& (capacity.EndCap .> MIN_MW), :]
     for r in eachrow(rest)
-        append!(rows, spread_rows(r, buses, ref_mw))
+        append!(rows, offshore !== nothing && r.cls == "offshore_wind" ? lease_rows(r, offshore, buses) :
+                      spread_rows(r, buses, ref_mw))
     end
     u = DataFrame(resource=String[], technology=String[], cls=String[], pool=String[], bus_id=Int[],
                   latitude=Float64[], longitude=Float64[], Pmax=Float64[], source=String[], cpas=Int[],
-                  max_km=Float64[])
+                  max_km=Float64[], site=String[])
     foreach(r -> push!(u, r), rows)
     u = u[u.Pmax .> MIN_MW, :]
     zone = bus_zone(buses)
     u.zone = [zone[b] for b in u.bus_id]
-    u.Name = ["$(t)_$(b)" for (t, b) in zip(u.technology, u.bus_id)]
+    u.Name = [isempty(s) ? "$(t)_$(b)" : "$(t)_$(s)" for (t, b, s) in zip(u.technology, u.bus_id, u.site)]
     allunique(u.Name) || error("unit names must be unique")
     return u
 end

@@ -84,10 +84,10 @@ end
 """
     with_bus_shares(shares, path)
 
-`shares` (as `neighbor_shares` gives them) with the shares of each region listed in the table at `path` (columns
-region, bus_id and share) replaced by the table's. Each listed region's shares must be at least 0 and sum to 1, and
-each bus must be one of the region's external buses (`NEIGHBOR_BUSES`); a region's buses missing from the table, and
-those with share 0, are left out. The rows keep `neighbor_shares`' order.
+`shares` (as `neighbor_shares` gives them), except that each region listed in the table at `path` takes the table's
+shares. The table has columns region, bus_id and share. Each listed region's shares must be at least 0 and sum to 1,
+and each bus must be one of the region's external buses (`NEIGHBOR_BUSES`) and appear once; a region's buses missing
+from the table, and those with share 0, are left out. The rows keep `neighbor_shares`' order.
 """
 function with_bus_shares(shares::AbstractDataFrame, path::AbstractString)
     t = read_table(path; types=Dict("region" => String))
@@ -245,8 +245,8 @@ ISONE, PJM_East, PJM_Rest and IESO in the files, are GenX's neighbor zones: NENG
 PJM_Rest are zones 10 and 11, and IESO is zone 13. Each external bus's zone in the run's bus_config.csv must be its
 region. Each region's capacity is summed by technology, leaving out resources of 0.5 MW or less, and split over the
 region's external buses in the same shares as its load. The shares follow the buses' tie ratings, except in the
-regions listed in `bus_shares`, a table of region, bus_id and share (`with_bus_shares`), which replaces them. A unit
-is named <region>_<technology>_<bus>, such as PJM_East_battery_moderate_0_124.
+regions listed in the table at `bus_shares` (columns region, bus_id and share), whose shares replace them
+(`with_bus_shares`). A unit is named <region>_<technology>_<bus>, such as PJM_East_battery_moderate_0_124.
 
 Writes to <run_dir>/config/neighbors/:
 - loads.csv: region, bus_id and share (`neighbor_shares`). A bus's tie rating is the summed rating_A of the AC

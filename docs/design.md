@@ -258,11 +258,13 @@ GenX left unchanged (StartCap = EndCap).
 - PJM_East and PJM_Rest (decision of 2026-12-14): `neighbors` keeps GenX's two PJM zones apart, as the regions PJM_East
   (ACORN's buses 124 and 125) and PJM_Rest (132, 134 and 138), where it had summed them as PJM. Juniata (bus 132) has no
   tie to New York, so its tie-rating share of PJM_Rest's load and capacity is 0. Vivek also decided that day that the
-  two regions' shares should follow generation rather than tie ratings, so `neighbors` takes a table of shares
-  (`--bus-shares`) for the regions it lists; the table is computed outside this package. Both regions' gas units take
-  the NG_A2E price, as PJM's did. GenX's line from PJM_East to PJM_Rest (9,980 MW existing) sets ACORN's interface
-  between the two regions (`IF_14`, the six branches between their buses) to its existing plus new capacity; the
-  least-cost solution and all 61 rows of inputs_p3's MGA expansion table build 798 MW, for 10,778 MW.
+  buses' shares of PJM_East's and PJM_Rest's load and capacity follow generation rather than tie ratings, so `neighbors`
+  takes a table of shares (`--bus-shares`) for the regions it lists. The table is vsrikrish/ny-energy-transition's
+  `data/neighbors/pjm_bus_shares.csv`, from its `workflow/runs/pjm_bus_shares.jl`; with it, Juniata takes 0.248 of
+  PJM_Rest's load and capacity. Both regions' gas units take the NG_A2E price, as PJM's did. GenX's line from PJM_East
+  to PJM_Rest (9,980 MW existing) sets ACORN's interface between the two regions (`IF_14`, the six branches between
+  their buses) to its existing plus new capacity; the least-cost solution and all 61 rows of inputs_p3's MGA expansion
+  table build 798 MW, for 10,778 MW.
 - Neighbors' hydrogen (decision of 2026-12-14): the neighbor regions' hydrogen units cost what New York's do. Each takes
   its GenX resource's Heat_Rate_MMBTU_per_MWh (9.72 for hydrogen_fframe_ct and 6.08 for hydrogen_hframe_cc, retrofits
   included) and a COST_1 of that heat rate times the case's hydrogen price ($29.26/MMBtu in Current_Policy_p3):

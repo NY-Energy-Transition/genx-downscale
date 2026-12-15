@@ -19,7 +19,7 @@ NY_Z_G-I_to_NY_Z_J,interface,I-J,add,1,
 NY_Z_G-I_to_NY_Z_K,interface,I-K,add,1,
 NY_Z_J_to_NY_Z_K,interface,K-J,add,1,
 NY_Z_K_to_PJM_East,interconnect,Source_PJM_HVDC_Neptune_79,add,1,Neptune
-PJM_East_to_PJM_Rest,none,,,0,inside PJM (one region in ACORN)
+PJM_East_to_PJM_Rest,interface,PJM_East-PJM_Rest,total,1,the branches between PJM_East's and PJM_Rest's buses in ACORN
 HQ_to_NENG_Rest,none,,,0,ACORN has no line from Hydro-Québec to ISO-NE
 HQ_to_NY_Z_D,interconnect,Source_HQ_D_48,add,1,
 HQ_to_NY_Z_J,interconnect,Source_HQ_J_81,total,1,CHPE: 0 MW existing in GenX; already in ACORN's interconnect

@@ -2,21 +2,29 @@
 # method is in the docstring of `build_neighbors`.
 
 """
-The region of each GenX neighbor zone: NENG_Rest (1) is ISONE, PJM_East (10) and PJM_Rest (11) are PJM, and IESO (13)
-is IESO.
+The region of each GenX neighbor zone: NENG_Rest (1) is ISONE, PJM_East (10) and PJM_Rest (11) keep their names, and
+IESO (13) is IESO.
 """
-const NEIGHBOR_ZONES = Dict(1 => "ISONE", 10 => "PJM", 11 => "PJM", 13 => "IESO")
-"""Each region's external buses in ACORN's network, in the order the files list them."""
-const NEIGHBOR_BUSES = ["ISONE" => [21, 29, 35], "IESO" => [100, 102, 103], "PJM" => [124, 125, 132, 134, 138]]
+const NEIGHBOR_ZONES = Dict(1 => "ISONE", 10 => "PJM_East", 11 => "PJM_Rest", 13 => "IESO")
+"""
+Each region's external buses in ACORN's network, in the order the files list them; a bus's zone in bus_config.csv is
+its region. PJM_East has Branchburg (124) and Linden (125), and PJM_Rest Juniata (132), Homer City (134) and East
+Towanda (138).
+"""
+const NEIGHBOR_BUSES = ["ISONE" => [21, 29, 35], "IESO" => [100, 102, 103], "PJM_East" => [124, 125],
+                        "PJM_Rest" => [132, 134, 138]]
 """The column of ACORN's weekly fuel prices used for each region's gas units."""
-const NEIGHBOR_GAS_COLUMN = Dict("ISONE" => "NG_K", "PJM" => "NG_A2E", "IESO" => "NG_A2E")
+const NEIGHBOR_GAS_COLUMN = Dict("ISONE" => "NG_K", "PJM_East" => "NG_A2E", "PJM_Rest" => "NG_A2E", "IESO" => "NG_A2E")
 """The GenX zone names that begin a neighbor resource's name."""
 const NEIGHBOR_PREFIX = r"^(NENG_Rest|PJM_East|PJM_Rest|IESO)_"
 """
 Thermal technologies: (pattern found in the technology name, (UnitType, FuelType, heat rate in MMBtu/MWh, fuel price
 column, constant marginal cost COST_1 in \$/MWh)), tried in order. The column "gas" stands for the region's gas column
-(`NEIGHBOR_GAS_COLUMN`), and `nothing` for none. The values are not GenX's: they are those of neighbors.py, the script
-`build_neighbors` ports (written on 2026-12-13 for a set of test runs), which does not give their source.
+(`NEIGHBOR_GAS_COLUMN`), and `nothing` for none. Hydrogen units have no heat rate, fuel price column or cost here
+(`nothing`): `build_neighbors` takes each one's heat rate from its GenX resource and sets COST_1 to that heat rate times
+the GenX case's hydrogen price (`hydrogen_costs`; decision of 2026-12-14 in docs/design.md). The other values are not
+GenX's: they are those of neighbors.py, the script `build_neighbors` ports (written on 2026-12-13 for a set of test
+runs), which does not give their source.
 """
 const NEIGHBOR_THERMAL = [
     (r"naturalgas_hframe_cc_95_ccs", ("Combined Cycle CCS", "Natural Gas", 7.5, "gas", 0.0)),
@@ -28,8 +36,8 @@ const NEIGHBOR_THERMAL = [
     (r"conventional_steam_coal", ("Steam Turbine", "Coal", 10.2, "coal_NY", 0.0)),
     (r"^nuclear"i, ("Nuclear", "Uranium", 10.4, nothing, 9.0)),
     (r"biomass", ("Steam Turbine", "Biomass", 13.5, nothing, 35.0)),
-    (r"hydrogen_.*_ct", ("Combustion Turbine", "Hydrogen", 9.7, nothing, 150.0)),
-    (r"hydrogen_.*_cc", ("Combined Cycle", "Hydrogen", 6.4, nothing, 100.0)),
+    (r"hydrogen_.*_ct", ("Combustion Turbine", "Hydrogen", nothing, nothing, nothing)),
+    (r"hydrogen_.*_cc", ("Combined Cycle", "Hydrogen", nothing, nothing, nothing)),
 ]
 """Wind and solar technologies: (pattern found in the technology name, technology for the capacity factors)."""
 const NEIGHBOR_RENEWABLE = [(r"offshore", "offshore_wind"), (r"landbasedwind|onshore_wind", "onshore_wind"),
@@ -71,6 +79,85 @@ function neighbor_shares(grid_dir::AbstractString)
     share = rating ./ group_transform_sum(region, rating)
     keep = share .> 0
     return DataFrame(region=region[keep], bus_id=bus[keep], share=share[keep])
+end
+
+"""
+    with_bus_shares(shares, path)
+
+`shares` (as `neighbor_shares` gives them), except that each region listed in the table at `path` takes the table's
+shares. The table has columns region, bus_id and share. Each listed region's shares must be at least 0 and sum to 1,
+and each bus must be one of the region's external buses (`NEIGHBOR_BUSES`) and appear once; a region's buses missing
+from the table, and those with share 0, are left out. The rows keep `neighbor_shares`' order.
+"""
+function with_bus_shares(shares::AbstractDataFrame, path::AbstractString)
+    t = read_table(path; types=Dict("region" => String))
+    issubset(["region", "bus_id", "share"], names(t)) ||
+        throw(ArgumentError("$path: expected columns region, bus_id and share, found $(join(names(t), ", "))"))
+    buses = Dict(NEIGHBOR_BUSES)
+    given = Dict{Tuple{String,Int},Float64}()
+    for r in eachrow(t)
+        region, b, s = r.region, Int(r.bus_id), Float64(r.share)
+        haskey(buses, region) ||
+            throw(ArgumentError("$path: unknown region $region; the regions are $(join(first.(NEIGHBOR_BUSES), ", "))"))
+        b in buses[region] ||
+            throw(ArgumentError("$path: bus $b is not one of $region's external buses ($(join(buses[region], ", ")))"))
+        haskey(given, (region, b)) && throw(ArgumentError("$path: $region's bus $b is listed twice"))
+        isfinite(s) && s >= 0 || throw(ArgumentError("$path: $region's bus $b has share $s"))
+        given[(region, b)] = s
+    end
+    listed = Set(first.(keys(given)))
+    for region in listed
+        total = sum(s for ((r, _), s) in given if r == region)
+        isapprox(total, 1; atol=1e-6) || throw(ArgumentError("$path: $region's shares sum to $total, not 1"))
+    end
+    region, bus, share = String[], Int[], Float64[]
+    for (r, bs) in NEIGHBOR_BUSES, b in bs
+        s = if r in listed
+            get(given, (r, b), 0.0)
+        else
+            i = findfirst((shares.region .== r) .& (shares.bus_id .== b))
+            i === nothing ? 0.0 : Float64(shares.share[i])
+        end
+        s > 0 || continue
+        push!(region, r)
+        push!(bus, b)
+        push!(share, s)
+    end
+    return DataFrame(; region, bus_id=bus, share)
+end
+
+"""
+    hydrogen_costs(case_dir, units)
+
+The heat rate (MMBtu/MWh) and COST_1 (\$/MWh) of each hydrogen unit in `units`, a list of (region, technology) pairs
+as `neighbor_portfolio` names them, from the GenX case in `case_dir`: a Dict from each pair to (heat rate, COST_1).
+The heat rate is the resource's Heat_Rate_MMBTU_per_MWh in resources/Thermal.csv. COST_1 is that heat rate times the
+hydrogen price in \$/MMBtu, from the hydrogen column of system/Fuels_data.csv. The file's first row (Time_Index 0)
+holds each fuel's CO2 emissions intensity rather than a price, and is skipped. ACORN prices New York's hydrogen units
+the same way (hydrogen_heat_rate times hydrogen_fuel_price, with no variable O&M). It is an error if the price is
+missing or changes over time, or if a unit has no heat rate.
+"""
+function hydrogen_costs(case_dir::AbstractString, units)
+    path = joinpath(case_dir, "system", "Fuels_data.csv")
+    fuels = read_table(path)
+    "hydrogen" in names(fuels) ||
+        throw(ArgumentError("$path has no hydrogen column, for the price of the neighbors' hydrogen units"))
+    price = unique(float_column(fuels.hydrogen)[to_int_or_missing.(fuels.Time_Index) .!= 0])
+    length(price) == 1 && !ismissing(only(price)) ||
+        throw(ArgumentError("$path: the hydrogen price is not one number over time ($(join(price, ", ")))"))
+    price = only(price)
+    path = joinpath(case_dir, "resources", "Thermal.csv")
+    thermal = read_table(path)
+    zone, rate = to_int_or_missing.(thermal.Zone), float_column(thermal.Heat_Rate_MMBTU_per_MWh)
+    rates = Dict((NEIGHBOR_ZONES[z], replace(string(r), NEIGHBOR_PREFIX => "")) => h
+                 for (r, z, h) in zip(thermal.Resource, zone, rate) if !ismissing(z) && haskey(NEIGHBOR_ZONES, z))
+    out = Dict{Tuple{String,String},Tuple{Float64,Float64}}()
+    for (region, technology) in units
+        h = get(rates, (region, technology), missing)
+        ismissing(h) && throw(ArgumentError("$path gives no heat rate for $region's $technology"))
+        out[(region, technology)] = (h, h * price)
+    end
+    return out
 end
 
 """
@@ -142,7 +229,8 @@ function write_rows(path::AbstractString, rows::DataFrame)
 end
 
 """
-    build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years)
+    build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years,
+                    bus_shares=nothing, genx_case=nothing)
 
 Write a run's config/neighbors/ for ACORN's `"neighbors": "nodes"` option, which represents ISO-NE, PJM and IESO by
 load and generators on their external buses: the regions' generators, each region's load shares over its buses, and
@@ -153,18 +241,24 @@ Hydro-Quebec (GenX zone 12) is not written; ACORN keeps it as a Source.
 table the solution is the least-cost one (MGA = Results) unless `mga` ("Min" or "Max") and `iteration`, or `case_id`,
 choose another. `run_dir` is an ACORN run, such as one written by `build_run`: its config/grid/ gives the ties and
 coordinates of the external buses (`NEIGHBOR_BUSES`), and its simulation.json the load scaling. The regions, labeled
-ISONE, PJM and IESO in the files, are GenX's neighbor zones: NENG_Rest (zone 1) is ISONE, PJM_East and PJM_Rest
-(zones 10 and 11) together are PJM, and IESO is zone 13. Each region's capacity is summed by technology, leaving out
-resources of 0.5 MW or less, and split over the region's external buses in the same shares as its load. A unit is
-named <region>_<technology>_<bus>.
+ISONE, PJM_East, PJM_Rest and IESO in the files, are GenX's neighbor zones: NENG_Rest (zone 1) is ISONE, PJM_East and
+PJM_Rest are zones 10 and 11, and IESO is zone 13. Each external bus's zone in the run's bus_config.csv must be its
+region. Each region's capacity is summed by technology, leaving out resources of 0.5 MW or less, and split over the
+region's external buses in the same shares as its load. The shares follow the buses' tie ratings, except in the
+regions listed in the table at `bus_shares` (columns region, bus_id and share), each of which takes the table's
+shares (`with_bus_shares`). A unit is named <region>_<technology>_<bus>, such as PJM_East_battery_moderate_0_124.
 
 Writes to <run_dir>/config/neighbors/:
 - loads.csv: region, bus_id and share (`neighbor_shares`). A bus's tie rating is the summed rating_A of the AC
   branches in service between it and New York's buses, plus the Pmax of the links in hvdc_config.csv that end at it;
-  its share is its tie rating over the sum of its region's. Buses whose tie rating is 0 are left out.
+  its share is its tie rating over the sum of its region's, or the share `bus_shares` gives it. Buses whose share is 0
+  are left out.
 - thermal_config.csv: the columns of config/gen/thermal_config.csv plus region and fuel_price_column. Heat rates and
-  costs are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity table gives neither. Gas units take
-  their price from column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM and IESO, and coal units from
+  costs of all but hydrogen units are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity table gives
+  neither. Hydrogen units take their heat rate from the GenX case's resources/Thermal.csv and a COST_1 of that heat
+  rate times the case's hydrogen price (`hydrogen_costs`); the case is `genx_case`, or `table` when it is a case
+  directory, and a solution with hydrogen in a neighbor zone and no case is an error. Gas units take their price from
+  column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and coal units from
   coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin is 0, the 10-,
   30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it.
 - renewable_config.csv: onshore and offshore wind, and utility and distributed solar. The kind column is ACORN's wind
@@ -187,12 +281,30 @@ names differ only in their trailing number share one entry, with the MW of the l
 """
 function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Union{Nothing,AbstractString}=nothing,
                          iteration::Union{Nothing,Integer}=nothing, case_id::Union{Nothing,AbstractString}=nothing,
-                         load_dir::AbstractString, years::AbstractVector{<:Integer})
+                         load_dir::AbstractString, years::AbstractVector{<:Integer},
+                         bus_shares::Union{Nothing,AbstractString}=nothing,
+                         genx_case::Union{Nothing,AbstractString}=nothing)
     portfolio = neighbor_portfolio(table; case_id, iteration, mga)
+    hydrogen = [(p.region, p.technology) for p in eachrow(portfolio)
+                if something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2] == "Hydrogen"]
+    h2 = Dict{Tuple{String,String},Tuple{Float64,Float64}}()
+    if !isempty(hydrogen)
+        case = something(genx_case, isdir(table) ? table : nothing, Some(nothing))
+        case === nothing && throw(ArgumentError("the solution has hydrogen in the neighbor zones " *
+                                                "($(join(join.(hydrogen, " "), ", "))): give the GenX case " *
+                                                "(--case, or genx_case) for its heat rates and fuel price"))
+        h2 = hydrogen_costs(case, hydrogen)
+    end
     grid = joinpath(run_dir, "config", "grid")
     shares = neighbor_shares(grid)
+    bus_shares === nothing || (shares = with_bus_shares(shares, bus_shares))
     bus = read_table(joinpath(grid, "bus_config.csv"); types=Dict("zone" => String))
     coords = Dict(Int(b.busIdx) => (b.zone, b.xcoord, b.ycoord) for b in eachrow(bus))
+    for (region, buses) in NEIGHBOR_BUSES, b in buses     # ACORN takes a bus's region from its zone
+        zone = haskey(coords, b) ? coords[b][1] : "none (not in the file)"
+        zone == region || throw(ArgumentError("$(joinpath(grid, "bus_config.csv")): bus $b's zone is $zone, not " *
+                                              "$region; the regions are $(join(first.(NEIGHBOR_BUSES), ", "))"))
+    end
     scaling = JSON.parsefile(joinpath(run_dir, "simulation.json"))["load_scaling"]
     factors = monthly_factors(load_dir, scaling, years)
 
@@ -212,6 +324,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
             name = "$(region)_$(tech)_$(b)"
             if t !== nothing
                 unit, fuel, rate, column, cost = t
+                fuel == "Hydrogen" && ((rate, cost) = h2[(region, tech)])
                 column = column == "gas" ? NEIGHBOR_GAS_COLUMN[region] : column
                 P = mw * f
                 push!(thermal, (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat,

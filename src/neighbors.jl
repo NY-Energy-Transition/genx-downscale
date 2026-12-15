@@ -79,6 +79,51 @@ function neighbor_shares(grid_dir::AbstractString)
 end
 
 """
+    with_bus_shares(shares, path)
+
+`shares` (as `neighbor_shares` gives them) with the shares of each region listed in the table at `path` (columns
+region, bus_id and share) replaced by the table's. Each listed region's shares must be at least 0 and sum to 1, and
+each bus must be one of the region's external buses (`NEIGHBOR_BUSES`); a region's buses missing from the table, and
+those with share 0, are left out. The rows keep `neighbor_shares`' order.
+"""
+function with_bus_shares(shares::AbstractDataFrame, path::AbstractString)
+    t = read_table(path; types=Dict("region" => String))
+    issubset(["region", "bus_id", "share"], names(t)) ||
+        throw(ArgumentError("$path: expected columns region, bus_id and share, found $(join(names(t), ", "))"))
+    buses = Dict(NEIGHBOR_BUSES)
+    given = Dict{Tuple{String,Int},Float64}()
+    for r in eachrow(t)
+        region, b, s = r.region, Int(r.bus_id), Float64(r.share)
+        haskey(buses, region) ||
+            throw(ArgumentError("$path: unknown region $region; the regions are $(join(first.(NEIGHBOR_BUSES), ", "))"))
+        b in buses[region] ||
+            throw(ArgumentError("$path: bus $b is not one of $region's external buses ($(join(buses[region], ", ")))"))
+        haskey(given, (region, b)) && throw(ArgumentError("$path: $region's bus $b is listed twice"))
+        isfinite(s) && s >= 0 || throw(ArgumentError("$path: $region's bus $b has share $s"))
+        given[(region, b)] = s
+    end
+    listed = Set(first.(keys(given)))
+    for region in listed
+        total = sum(s for ((r, _), s) in given if r == region)
+        isapprox(total, 1; atol=1e-6) || throw(ArgumentError("$path: $region's shares sum to $total, not 1"))
+    end
+    region, bus, share = String[], Int[], Float64[]
+    for (r, bs) in NEIGHBOR_BUSES, b in bs
+        s = if r in listed
+            get(given, (r, b), 0.0)
+        else
+            i = findfirst((shares.region .== r) .& (shares.bus_id .== b))
+            i === nothing ? 0.0 : Float64(shares.share[i])
+        end
+        s > 0 || continue
+        push!(region, r)
+        push!(bus, b)
+        push!(share, s)
+    end
+    return DataFrame(; region, bus_id=bus, share)
+end
+
+"""
     neighbor_portfolio(table; case_id=nothing, iteration=nothing, mga=nothing)
 
 The capacity of one GenX solution in the neighbor zones, by region and technology (the resource name without its
@@ -147,7 +192,8 @@ function write_rows(path::AbstractString, rows::DataFrame)
 end
 
 """
-    build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years)
+    build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years,
+                    bus_shares=nothing)
 
 Write a run's config/neighbors/ for ACORN's `"neighbors": "nodes"` option, which represents ISO-NE, PJM and IESO by
 load and generators on their external buses: the regions' generators, each region's load shares over its buses, and
@@ -161,13 +207,15 @@ coordinates of the external buses (`NEIGHBOR_BUSES`), and its simulation.json th
 ISONE, PJM_East, PJM_Rest and IESO in the files, are GenX's neighbor zones: NENG_Rest (zone 1) is ISONE, PJM_East and
 PJM_Rest are zones 10 and 11, and IESO is zone 13. Each external bus's zone in the run's bus_config.csv must be its
 region. Each region's capacity is summed by technology, leaving out resources of 0.5 MW or less, and split over the
-region's external buses in the same shares as its load. A unit is named <region>_<technology>_<bus>, such as
-PJM_East_battery_moderate_0_124.
+region's external buses in the same shares as its load. The shares follow the buses' tie ratings, except in the
+regions listed in `bus_shares`, a table of region, bus_id and share (`with_bus_shares`), which replaces them. A unit
+is named <region>_<technology>_<bus>, such as PJM_East_battery_moderate_0_124.
 
 Writes to <run_dir>/config/neighbors/:
 - loads.csv: region, bus_id and share (`neighbor_shares`). A bus's tie rating is the summed rating_A of the AC
   branches in service between it and New York's buses, plus the Pmax of the links in hvdc_config.csv that end at it;
-  its share is its tie rating over the sum of its region's. Buses whose tie rating is 0 are left out.
+  its share is its tie rating over the sum of its region's, or the share `bus_shares` gives it. Buses whose share is 0
+  are left out.
 - thermal_config.csv: the columns of config/gen/thermal_config.csv plus region and fuel_price_column. Heat rates and
   costs are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity table gives neither. Gas units take
   their price from column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and
@@ -193,10 +241,12 @@ names differ only in their trailing number share one entry, with the MW of the l
 """
 function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Union{Nothing,AbstractString}=nothing,
                          iteration::Union{Nothing,Integer}=nothing, case_id::Union{Nothing,AbstractString}=nothing,
-                         load_dir::AbstractString, years::AbstractVector{<:Integer})
+                         load_dir::AbstractString, years::AbstractVector{<:Integer},
+                         bus_shares::Union{Nothing,AbstractString}=nothing)
     portfolio = neighbor_portfolio(table; case_id, iteration, mga)
     grid = joinpath(run_dir, "config", "grid")
     shares = neighbor_shares(grid)
+    bus_shares === nothing || (shares = with_bus_shares(shares, bus_shares))
     bus = read_table(joinpath(grid, "bus_config.csv"); types=Dict("zone" => String))
     coords = Dict(Int(b.busIdx) => (b.zone, b.xcoord, b.ycoord) for b in eachrow(bus))
     for (region, buses) in NEIGHBOR_BUSES, b in buses     # ACORN takes a bus's region from its zone

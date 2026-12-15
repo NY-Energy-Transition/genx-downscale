@@ -205,6 +205,49 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                      "bus 124's zone is PJM, not PJM_East")
     end
 
+    @testset "bus shares from a table" begin
+        fx5 = neighbor_fixture(scratch())
+        run5 = only(fx5.runs)
+        table = joinpath(dirname(run5), "pjm_bus_shares.csv")
+        write(table, "region,bus_id,share\nPJM_East,124,0.75\nPJM_East,125,0.25\n" *
+                     "PJM_Rest,132,0.5\nPJM_Rest,134,0.3\nPJM_Rest,138,0.2\n")
+        tie = G.neighbor_shares(joinpath(run5, "config", "grid"))
+        s = G.with_bus_shares(tie, table)
+        # ISONE and IESO keep their tie-rating shares; the rows follow NEIGHBOR_BUSES' order
+        @test collect(zip(s.region, s.bus_id)) ==
+              [("ISONE", 21), ("ISONE", 29), ("ISONE", 35), ("IESO", 102), ("IESO", 103), ("PJM_East", 124),
+               ("PJM_East", 125), ("PJM_Rest", 132), ("PJM_Rest", 134), ("PJM_Rest", 138)]
+        @test s.share ≈ [0.2, 0.2, 0.6, 0.75, 0.25, 0.75, 0.25, 0.5, 0.3, 0.2]
+
+        summary = redirect_stdout(() -> build_neighbors(fx5.table, run5; load_dir=fx5.load_dir, years=[2001],
+                                                        bus_shares=table), devnull)
+        @test G.read_table(joinpath(run5, "config", "neighbors", "loads.csv")).bus_id ==
+              [21, 29, 35, 102, 103, 124, 125, 132, 134, 138]
+        st = nb_read(run5, "storage_config.csv")
+        @test nb_row(st, "PJM_Rest_battery_moderate_0_132").EndCap ≈ 150      # Juniata gets a share
+        @test nb_row(st, "PJM_East_battery_moderate_0_125").EndCap ≈ 25
+        @test summary.storage_mw[1] == 700                                    # the regions' totals are kept
+
+        # a table for one region leaves the other's tie-rating shares
+        write(table, "region,bus_id,share\nPJM_Rest,132,1\n")
+        s = G.with_bus_shares(tie, table)
+        @test s[s.region .== "PJM_East", :share] ≈ [8 / 9, 1 / 9]
+        @test s[s.region .== "PJM_Rest", :bus_id] == [132]                     # 134 and 138 left out (share 0)
+
+        bad(text) = (write(table, text); () -> G.with_bus_shares(tie, table))
+        @test throws(bad("region,bus_id,share\nPJM_Rest,132,0.5\nPJM_Rest,134,0.3\n"), ArgumentError,
+                     "PJM_Rest's shares sum to 0.8, not 1")
+        @test throws(bad("region,bus_id,share\nPJM_East,132,1\n"), ArgumentError,
+                     "bus 132 is not one of PJM_East's external buses (124, 125)")
+        @test throws(bad("region,bus_id,share\nPJM,124,1\n"), ArgumentError, "unknown region PJM")
+        @test throws(bad("region,bus_id,share\nPJM_East,124,0.5\nPJM_East,124,0.5\n"), ArgumentError,
+                     "PJM_East's bus 124 is listed twice")
+        @test throws(bad("region,bus_id,share\nPJM_East,124,1.5\nPJM_East,125,-0.5\n"), ArgumentError,
+                     "PJM_East's bus 125 has share -0.5")
+        @test throws(bad("region,bus,share\nPJM_East,124,1\n"), ArgumentError,
+                     "expected columns region, bus_id and share")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
@@ -213,5 +256,9 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test redirect_stdout(() -> G.run_command(args; testing=true), devnull) == 0
         @test sum(nb_read(run3, "thermal_config.csv").Pmax) ≈ 1400
         @test nb_read(run3, "monthly_factors.csv").factor == [round((680 + 20m) / 600; digits=4) for m in 1:12]
+        table = joinpath(dirname(run3), "pjm_bus_shares.csv")
+        write(table, "region,bus_id,share\nPJM_East,124,0.5\nPJM_East,125,0.5\n")
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--bus-shares", table]); testing=true), devnull) == 0
+        @test nb_read(run3, "loads.csv")[6:7, :share] == [0.5, 0.5]
     end
 end

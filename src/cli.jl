@@ -264,6 +264,8 @@ function cli_settings(; testing::Bool=false)
             required = true
             help = "years of the load series for the monthly factors, as first-last or one year (e.g. 1982-2019 " *
                    "or 1983)"
+        "--bus-shares"
+            help = "table of region, bus_id and share that replaces the tie-rating shares of the regions it lists"
     end
     return s
 end
@@ -298,7 +300,7 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
         write_goldbook(a["text"], a["out"])
     elseif cmd == "neighbors"
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
-                        load_dir=a["load-dir"], years=year_range(a["years"]))
+                        load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"])
     end
     return 0
 end

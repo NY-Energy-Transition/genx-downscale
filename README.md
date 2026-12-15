@@ -233,7 +233,10 @@ julia --project=. -m GenXTools neighbors --genx <study>/MGA_Combined_Results/com
 
 The regions are ISONE, PJM_East, PJM_Rest and IESO, with GenX's PJM_East zone on ACORN's buses 124 and 125 and its
 PJM_Rest zone on 132, 134 and 138. The run's `bus_config.csv` must give each external bus its region as its zone, as
-ACORN.jl's `test_run` does; `neighbors` stops with an error otherwise. Set `"neighbors"` to `"nodes"` and
+ACORN.jl's `test_run` does; `neighbors` stops with an error otherwise. Each region's load and capacity are split over
+its buses in proportion to their ties' ratings, so a bus without a tie to New York, such as Juniata (132), gets none.
+`--bus-shares <table>` sets the shares of the regions the table lists instead: its columns are region, bus_id and
+share, and each listed region's shares must sum to 1 over its own buses. Set `"neighbors"` to `"nodes"` and
 `"zonal_shedding"` to `true` in the run's `simulation.json`. ACORN also reads the neighbors' hourly load
 (`neighbor_load_<year>.csv`, with columns ISONE, PJM_East, PJM_Rest and IESO, as in NY-Energy-Transition/ny-load-model's
 release `data-2026-12-14`) and capacity factors (`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`,

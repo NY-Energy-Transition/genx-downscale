@@ -37,7 +37,8 @@
 # - Pumped hydro goes to the existing plants' buses (PUMPED_HYDRO_BUS); GenX pumped hydro in another pool is an error.
 # - Existing nuclear: the existing units (src/data/existing_nuclear.csv) are retired oldest first, by Gold Book
 #   in-service date, until the retired capacity reaches the amount by which the pool's units exceed GenX's existing
-#   nuclear there, as gas.jl retires gas units. Where GenX has more existing nuclear than the units, none are added;
+#   nuclear there, so the last unit retired can take the pool below GenX's capacity (gas.jl instead retires a gas unit
+#   only if retiring it brings its pool closer). Where GenX has more existing nuclear than the units, none are added;
 #   capacity_check() reports the difference. New nuclear is one unit per pool, with Pmin = NEW_NUCLEAR_PMIN x Pmax, at a
 #   bus given by the caller, else at the bus of the pool's oldest kept nuclear unit, else at the pool's bus with the
 #   largest baseline load.

@@ -3,7 +3,8 @@
 Tools, in the Julia package GenXTools, that turn a GenX capacity-expansion solution for New York into the inputs of an
 [ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run. Until 2026-12-13 they were the Python
 package `genx_downscale` (renamed `genx_tools` that day), in a repository named genx-downscale. Commit 92ee7df has the
-last Python version; on the cases in Parity with the Python version, the Julia version writes the same files.
+last Python version; on the cases in Parity with the Python version, the Julia version writes the same files, apart
+from the departures listed there.
 
 ## Purpose
 
@@ -32,6 +33,10 @@ the `runs/*/construct_inputs.ipynb` notebooks), with these differences:
 - gas units are retired oldest first, by NYISO Gold Book in-service date, across each GenX zone (C&E and G-I as one
   pool each). acorn-julia retires the highest-cost units after splitting the combined zones by existing gas capacity;
   both are available (`--method highest_cost_first`, `--split-combined`);
+- a gas unit is retired only if retiring it brings its pool's gas capacity closer to GenX's, so a pool keeps a large
+  unit when retiring it would leave the pool further below GenX's capacity than keeping it leaves the pool above.
+  acorn-julia retires units until the retired capacity covers the excess, so the last unit it retires can take the pool
+  below GenX's capacity by up to that unit's size;
 - for new onshore wind and utility solar, each candidate project area (CPA) of a cluster that lies in New York
   becomes a site, and the cluster's New York CPAs are scaled to sum to its capacity; acorn-julia keeps only the first
   CPA of each utility solar cluster, so the whole cluster sits at one point, and builds no new onshore wind;
@@ -280,16 +285,17 @@ Two sets of checks back this up:
 - `Pkg.test()` runs seven cases, in eleven commands, on a small synthetic GenX case and reference run
   (`test/parity/fixture.jl` and `cases.txt`), including random retirement, split combined zones, anchor siting, plant
   heat rates and fixed tie caps. They write 69 files and 10 links. Each file has the SHA-256 of the Python version's
-  file and each link the same target (`test/parity/python/manifest.txt`, written by `test/parity/record_python.sh`,
-  which also copies the outputs under 64 kB into `test/parity/python/`, to show what differs when a test fails).
+  file, apart from the 22 that gas retirement changes (below), and each link the same target
+  (`test/parity/python/manifest.txt`, written by `test/parity/record_python.sh`, which also copies the outputs under
+  64 kB into `test/parity/python/`, to show what differs when a test fails).
 - `test/parity/genx_lc.sh` builds the genx_lc run (the least-cost Current Policy solution with its CPA table, weather
   year 1983) as ny-energy-transition's `workflow/build_run.sh` does, and `test/parity/compare.jl` compares it file by
-  file with a Python build. All 37 files and links are identical: the 15 files of `config/gen/`, 6 of `config/grid/` and
-  4 of `config/load/`, `simulation.json`, the wind, solar, tie-limit, tie-limit summary, day-map and borrowed-series
-  files in `time_series/`, and the run's five links to hydro and load series (two in ACORN.jl, three from
-  ny-load-model). `genx_lc.sh` takes, in order, an ACORN.jl checkout, ny-energy-transition's
-  `runs/genx_lc/simulation.json`, the GenX case directory, the CPA table, ny-load-model's series directory, the Python
-  build and the directory to write:
+  file with a Python build. All 37 files and links are identical, apart from the five that gas retirement changes
+  (below): the 15 files of `config/gen/`, 6 of `config/grid/` and 4 of `config/load/`, `simulation.json`, the wind,
+  solar, tie-limit, tie-limit summary, day-map and borrowed-series files in `time_series/`, and the run's five links
+  to hydro and load series (two in ACORN.jl, three from ny-load-model). `genx_lc.sh` takes, in order, an ACORN.jl
+  checkout, ny-energy-transition's `runs/genx_lc/simulation.json`, the GenX case directory, the CPA table,
+  ny-load-model's series directory, the Python build and the directory to write:
 
 ```
 test/parity/genx_lc.sh <ACORN.jl checkout> <genx_lc simulation.json> <GenX case dir> <CPA table> \
@@ -300,6 +306,16 @@ Both checks build with `--offshore-sites none`, because the Python version had n
 over each pool's buses like the other wind. They run `ties` with `--tie-map test/parity/genx_tie_map_python.csv`, the
 Python version's tie map, which caps HTP and Linden VFT at 0 and splits the PJM_Rest lines over three PJM Sources,
 Ramapo's included.
+
+Gas retirement differs from the Python version's (decision of 2026-12-16 in `docs/design.md`): a unit is retired
+only if retiring it brings its pool closer to GenX's gas capacity, where the Python version retired units until the
+excess was covered. The parity manifest and the copies in `test/parity/python/` hold the Julia version's outputs for
+the 22 files this changes: `thermal_config.csv`, `thermal_config_matching.csv` and `thermal_config_retired.csv` in the
+six cases that match gas, `capacity_check.csv` in `default` and `variant`, and `hydrogen_config.csv` and
+`hydrogen_report.csv` in `variant`, whose hydrogen units take the heat rate of the retired gas units. They were
+written by running the cases of `cases.txt` with this version and replacing those entries and copies;
+`record_python.sh` would put the Python version's back. In genx_lc the change alters the three thermal files,
+`capacity_check.csv` and `hydrogen_report.csv`.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

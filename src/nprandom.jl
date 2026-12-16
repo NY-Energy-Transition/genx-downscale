@@ -3,7 +3,8 @@
 
 numpy's `np.random.default_rng(seed)`, for the draws the package makes: `permutation(n)` and `integers(n)`. The Python
 version drew with numpy, and these functions give the same numbers for the same seed, so that a Julia build retires,
-duplicates and samples the same units as a Python build did.
+duplicates and samples the same units as a Python build did, until a pool's gas duplication draws a different number
+of times (`match_gas`).
 
 numpy seeds its default bit generator, PCG64, through `SeedSequence`, which hashes the seed into 128 bits of state
 and 128 bits of increment. PCG64 is a 128-bit linear congruential generator whose 64-bit output is the XOR of the

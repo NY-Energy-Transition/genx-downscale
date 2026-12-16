@@ -159,7 +159,8 @@ end
 The kept and duplicated gas units, and a report with one row per pool. `targets` maps each pool to its target gas
 capacity (MW); `pools` maps a pool to its NYISO zones (default POOLS, GenX's NY zones). Units are retired and
 duplicated within a pool, whichever of its zones they are in. The random draws (duplication, and `method="random"`)
-are numpy's `default_rng(seed)` draws (NPRandom), so they pick the units that the Python version picked.
+are numpy's `default_rng(seed)` draws (NPRandom), so they pick the units that the Python version picked until a pool
+first draws a different number of times (see duplication below).
 
 In a pool with more gas capacity than its target, whole units are retired, never part of one, in the order of
 `retirement_order`. The gap is the capacity still to retire: the pool's capacity minus the target, less the Pmax of
@@ -180,8 +181,24 @@ g. The rule ends within g of the target, since its later retirements only bring 
 every combination of units: with a 10 MW gap and units of 6, 5 and 5 MW in that order, it retires the first two (1 MW
 too many), where the last two would close the gap exactly.
 
-A pool with less gas capacity than its target duplicates units drawn at random, with replacement, until the added
-capacity covers the shortfall, so the last unit drawn can take the pool above its target by up to that unit's size.
+A pool with less gas capacity than its target copies its units by the same rule. Units are drawn at random, with
+replacement, and a drawn unit is copied only if its Pmax is above 0 MW and less than twice the shortfall still to
+cover, which is when copying it brings the pool closer to the target, above or below; otherwise the next unit is
+drawn. A unit of exactly twice the shortfall is not copied. Copying stops when the shortfall is within `tolerance` of
+zero or below zero, or when no unit of the pool can be copied. The loop ends with probability one: each copy shrinks
+the shortfall by at least the pool's smallest unit above 0 MW, and while copying goes on, at least one of the pool's n
+units can be copied, so each draw has probability at least 1/n of being one.
+
+The Python version copied drawn units until the shortfall was covered, so the last copy could take the pool above its
+target by up to that unit's size. Given the same draws, the rule ends within `tolerance` of the target or no farther
+from it than the Python version did. Every unit the Python version drew before the one that took it to or past the
+target is less than twice the shortfall left, so the rule copies those units too, unless it stops within `tolerance`
+first. If copying that last unit brings the pool closer, the rule copies it and ends where the Python version did.
+Otherwise the unit is at least twice the shortfall, so the Python version ended at least as far above the target as
+the pool then is below it; the rule skips the unit, or stops if no unit can help, and its later copies only bring the
+pool closer. The draws are the Python version's until a pool first draws a different number of times: more where the
+rule skips a drawn unit, fewer where it stops before the Python version's last draw. After that, draws come from other
+places in numpy's stream, so the pools after it (in sorted order) can draw other units.
 """
 function match_gas(fleet::AbstractDataFrame, targets::AbstractDict; method::AbstractString="oldest_first",
                    seed::Integer=0, tolerance::Real=0.01, pools=nothing)
@@ -209,15 +226,17 @@ function match_gas(fleet::AbstractDataFrame, targets::AbstractDict; method::Abst
                 gap -= units.Pmax[i]
             end
         elseif diff > tolerance && nrow(units) > 0
-            added, count = 0.0, Dict{String, Int}()
-            while added < diff
+            short, count = diff, Dict{String, Int}()    # MW still to add; negative once a copy overshoots
+            helps(mw) = 0 < mw < 2short                 # copying such a unit brings the pool closer to its target
+            while short > tolerance && any(helps, units.Pmax)
                 i = NPRandom.integers(rng, nrow(units)) + 1
+                helps(units.Pmax[i]) || continue        # copying it would not bring the pool closer: draw again
                 name = units.Name[i]
                 count[name] = get(count, name, 0) + 1
                 row = units[i:i, :]
                 row.Name = ["$(name)_DUP_$(count[name])"]
                 push!(dups, row)
-                added += units.Pmax[i]
+                short -= units.Pmax[i]
             end
         end
         keep = units[.!in(Set(retired)).(units.Name), :]
@@ -259,8 +278,9 @@ Based on acorn-julia `src/python/prepare_inputs.py` (`match_ng_capacity`, `split
      units after it in the order are retired (the rule is in `match_gas`'s docstring). acorn-julia retires units until
      the retired capacity reaches the excess, so the last unit it retires can take the pool below its target by up to
      that unit's size. In a pool with less gas capacity than its target, units of the pool are drawn at random, with
-     replacement, and duplicated (named <Name>_DUP_<n>) until the shortfall is covered; a pool with no gas units gets
-     none (no_units_to_duplicate in the report).
+     replacement, and a drawn unit is copied (named <Name>_DUP_<n>) only if copying it brings the pool's gas capacity
+     closer to the target. acorn-julia copies drawn units until the shortfall is covered. A pool with no gas units
+     gets none (no_units_to_duplicate in the report).
   4. Units on other fuels (fuel oil, kerosene, coal) are all retired, as in acorn-julia; the least-cost solution of
      GenX's inputs_p3 base study has none of these in NY.
 `scale` multiplies the GenX targets: 1 matches GenX's gas capacity, 0 retires every gas unit, and values in between

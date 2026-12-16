@@ -13,6 +13,16 @@ end
 
 pool_row(report, pool) = report[findfirst(==(pool), report.pool), :]
 
+"""How far above its target the Python version's duplication left a one-pool fleet of units `pmax` (MW) that is
+`short` MW below it: units drawn with numpy's `default_rng(seed)` and copied until the shortfall is covered."""
+function python_duplication(pmax, short, seed)
+    rng, added = G.NPRandom.default_rng(seed), 0.0
+    while added < short
+        added += pmax[G.NPRandom.integers(rng, length(pmax)) + 1]
+    end
+    return added - short
+end
+
 """A one-zone gas pool (zone K) of units with the given sizes (MW), in service in the given years."""
 function gas_pool(pmax, years)
     n = length(pmax)
@@ -109,11 +119,49 @@ end
         @test sum(kept.Pmax[kept.zone .== "A"]) == 350
     end
 
-    @testset "duplication covers a shortfall with unique names" begin
+    @testset "duplication copies units while that brings the pool closer, with unique names" begin
         kept, rep = G.match_gas(gas_fleet_table(), Dict("K" => 250.0); seed=1, pools=ZONAL)
         k = kept[kept.zone .== "K", :]
-        @test sum(k.Pmax) >= 250 && allunique(k.Name)
-        @test pool_row(rep, "K").units_duplicated == 3                   # 80 + 3 x 80 >= 250
+        # 80 + 2 x 80 = 240 MW is 10 MW short, nearer the target than the 70 MW over of a third copy
+        @test sum(k.Pmax) == 240 && allunique(k.Name)
+        @test pool_row(rep, "K").units_duplicated == 2
+    end
+
+    @testset "a pool like F stops 35.8 MW short where the Python version overshot by 291.2 MW" begin
+        # F's 11 units (3,181 MW) against a target 318.8 MW above them. With seed 188 the Python version drew and
+        # copied 140, 143 and 327 MW (291.2 MW over); after the first two, 35.8 MW is left and no unit is less than
+        # twice that (the smallest is 78 MW), so copying stops before the third draw
+        f = [78.0, 143, 84, 304, 140, 390, 378, 392, 618, 327, 327]
+        @test python_duplication(f, 318.8, 188) ≈ 291.2
+        kept, rep = G.match_gas(gas_pool(f, 1990:2000), Dict("K" => 3499.8); seed=188, pools=Dict("K" => ["K"]))
+        @test pool_row(rep, "K").units_duplicated == 2 && pool_row(rep, "K").error_mw ≈ -35.8
+        @test sort(kept.Pmax[endswith.(kept.Name, r"_DUP_\d")]) == [140, 143]
+    end
+
+    @testset "a unit of exactly twice the shortfall is not copied, and copying stops when no unit can help" begin
+        for seed in 0:20                                                # whatever the draws, only the 50 MW unit helps
+            _, rep = G.match_gas(gas_pool([100, 50], [1990, 2000]), Dict("K" => 200.0); seed,
+                                 pools=Dict("K" => ["K"]))
+            @test pool_row(rep, "K").units_duplicated == 1 && pool_row(rep, "K").error_mw == 0
+        end
+        _, rep = G.match_gas(gas_pool([100], [1990]), Dict("K" => 150.0); pools=Dict("K" => ["K"]))
+        @test pool_row(rep, "K").units_duplicated == 0 && pool_row(rep, "K").error_mw == -50
+    end
+
+    @testset "duplication is never farther from the target than the Python version's, beyond tolerance" begin
+        # 300 random pools of 1 to 8 units (1 to 500 MW), shortfalls of 1 to 1,500 MW and seeds; one pool, so both
+        # rules start from the same draws
+        rng, worse = G.NPRandom.default_rng(11), []
+        for _ in 1:300
+            n = G.NPRandom.integers(rng, 8) + 1
+            pmax = [Float64(G.NPRandom.integers(rng, 500) + 1) for _ in 1:n]
+            short, seed = Float64(G.NPRandom.integers(rng, 1500) + 1), G.NPRandom.integers(rng, 10_000)
+            _, rep = G.match_gas(gas_pool(pmax, 1950 .+ (1:n)), Dict("K" => sum(pmax) + short); seed,
+                                 pools=Dict("K" => ["K"]))
+            abs(pool_row(rep, "K").error_mw) <= max(python_duplication(pmax, short, seed), 0.01) + 1e-9 ||
+                push!(worse, (pmax, short, seed))
+        end
+        @test isempty(worse)
     end
 
     @testset "scale zero retires all gas" begin

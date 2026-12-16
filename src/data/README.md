@@ -76,3 +76,28 @@ Reference data for the package's functions (files in `src/`).
   (https://www.boem.gov/renewable-energy/mapping-and-data/renewable-energy-gis-data). NYSERDA's site refused
   automated downloads on 2026-12-14, so NYSERDA's documents were read through search-engine summaries of them rather
   than in full; the summaries gave the figures above.
+- `nuclear_output_floors.csv`: the output floors of each region's nuclear units, as fractions of available capacity, by
+  group of reactors, for `build` (New York) and `neighbors` (`ISONE`, `PJM_East`, `PJM_Rest` and `IESO`), which write
+  them as `floor_practice` and `floor_engineering` (`nuclear_floors` in `floors.jl`). `floor_practice` is taken from how
+  nuclear stations are run, and `floor_engineering` is set by reactor design. A region's floor is the mean of its rows
+  weighted by `mw`; the row without `mw` stands for the rest of the region's nuclear capacity in the GenX solution.
+  Written for this package on 2026-12-16 (decision of 2026-12-16 in `docs/design.md`); the `source` column abbreviates
+  the sources below.
+  - Light-water reactors (New York, ISO-NE and PJM): `floor_practice` 0.6 follows Bruce, Ontario's load-following
+    station, whose units can cut output by up to 300 MW each by bypassing steam around the turbine while the reactor
+    stays at full power (IAEA, Non-baseload Operation in Nuclear Power Plants: Load Following and Frequency Control
+    Modes of Flexible Operation, Nuclear Energy Series NP-T-3.23, 2018, p. 140; IESO, 2015 Year-End Data).
+    `floor_engineering` 0.5 is the bottom of the 50-100% range of rated power over which the European Utility
+    Requirements ask a new light-water design to run continuously; a design may allow less, typically down to 20%
+    (OECD-NEA, Technical and Economic Aspects of Load Following with Nuclear Power Plants, 2011, p. 17). The table
+    applies it to the existing units of New York, ISO-NE and PJM as well as to new ones.
+  - IESO: GenX has one nuclear resource for Ontario (IESO_Nuclear_1, 13,204 MW in the inputs_p3 base study), so the
+    table gives Bruce its own row and the rest of the capacity another. Bruce has 6,300 MW (as IESO lists it in
+    Transmission-Connected Generation, https://www.ieso.ca/Power-Data/Supply-Overview, read on 2026-12-16) and takes
+    0.6, as above. The rest (Darlington, Pickering and any new nuclear, such as small modular reactors) takes 0.97:
+    Ontario Power Generation's units are "designed to operate at full power as baseload" (OPG, 2025 Management's
+    Discussion and Analysis, p. 7), and new nuclear is assumed to run as they do. `floor_engineering` is 0.6 for every
+    Ontario unit, the CANDU poison-out limit: a CANDU unit's adjuster rods can offset the xenon that builds up after a
+    cut from full power to about 60%, but not after a larger cut, and the unit then stops and cannot be restarted for up
+    to 2 days (CNSC, Science and Reactor Fundamentals: Reactor Physics, 2003, p. 95; U.S.-Canada Power System Outage
+    Task Force, Final Report on the August 14, 2003 Blackout in the United States and Canada, 2004, p. 123).

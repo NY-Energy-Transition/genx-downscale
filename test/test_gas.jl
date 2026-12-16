@@ -13,6 +13,23 @@ end
 
 pool_row(report, pool) = report[findfirst(==(pool), report.pool), :]
 
+"""How far above its target the Python version's duplication left a one-pool fleet of units `pmax` (MW) that is
+`short` MW below it: units drawn with numpy's `default_rng(seed)` and copied until the shortfall is covered."""
+function python_duplication(pmax, short, seed)
+    rng, added = G.NPRandom.default_rng(seed), 0.0
+    while added < short
+        added += pmax[G.NPRandom.integers(rng, length(pmax)) + 1]
+    end
+    return added - short
+end
+
+"""A one-zone gas pool (zone K) of units with the given sizes (MW), in service in the given years."""
+function gas_pool(pmax, years)
+    n = length(pmax)
+    return DataFrame(Name=["u$i" for i in 1:n], zone=fill("K", n), Pmax=Float64.(pmax), COST_1=fill(10.0, n),
+                     in_service=Union{Missing, Date}[Date(y) for y in years], FuelType=fill("Natural Gas", n))
+end
+
 @testset "gas" begin
     @testset "combined zones are split by existing gas" begin
         t = G.split_combined_zones(Dict("C&E" => 200.0, "A" => 50.0), gas_fleet_table())
@@ -28,10 +45,50 @@ pool_row(report, pool) = report[findfirst(==(pool), report.pool), :]
         @test !("o1" in kept.Name)                                    # oil never kept
     end
 
-    @testset "oldest_first retires undated units, then the oldest" begin
-        kept, _ = G.match_gas(gas_fleet_table(), Dict("A" => 200.0); pools=ZONAL)
-        # A has 350 MW against a 200 MW target: a3 (no date) is retired first, then a2 (1990); a1 (2005) stays
-        @test Set(kept.Name[kept.zone .== "A"]) == Set(["a1"])
+    @testset "oldest_first takes undated units first, then the oldest" begin
+        kept, _ = G.match_gas(gas_fleet_table(), Dict("A" => 300.0); pools=ZONAL)
+        # A has 350 MW against a 300 MW target: a3 (no date, 50 MW) is retired first and closes the gap
+        @test Set(kept.Name[kept.zone .== "A"]) == Set(["a1", "a2"])
+        kept, rep = G.match_gas(gas_fleet_table(), Dict("A" => 200.0); pools=ZONAL)
+        # against 200 MW, a3 leaves 100 MW to retire; a2 (1990, 200 MW) is exactly twice that and stays, since
+        # retiring it would leave A as far below the target as keeping it leaves A above; a1 (2005) closes the gap
+        @test Set(kept.Name[kept.zone .== "A"]) == Set(["a2"]) && pool_row(rep, "A").error_mw == 0
+    end
+
+    @testset "a pool like K keeps its newest unit when retiring it would leave the pool farther from its target" begin
+        # 34 units in service from 1956 to 1989 (3,365.2 MW, the sizes of K's units other than Caithness) and one of
+        # 373 MW from 2009, against a 335.2 MW target: retiring the 34 leaves 37.8 MW still to retire, and retiring the
+        # 373 MW unit would leave the pool 335.2 MW short
+        old = [53.0, 209, 201, 410, 410, 24, 22, 22, 24, 22, 22, 23, 41.8, 41.8, 41.8, 41.8, 411, 413, 61, 111, 46, 49,
+               49, 50, 49, 60, 48, 49, 47, 48, 51, 50, 83, 81]
+        pool = gas_pool([old; 373.0], [1956:1989; 2009])
+        kept, rep = G.match_gas(pool, Dict("K" => 335.2); pools=Dict("K" => ["K"]))
+        @test kept.Name == ["u35"]
+        @test pool_row(rep, "K").units_retired == 34 && pool_row(rep, "K").error_mw ≈ 37.8
+    end
+
+    @testset "a large old unit is kept when a smaller newer one closes the gap" begin
+        # 450 MW against a 350 MW target: retiring the 300 MW unit of 1970 would leave the pool 200 MW short, so it
+        # stays, and the 100 MW unit of 2000 is retired instead; the 50 MW unit of 2010 stays, since the gap is closed
+        kept, rep = G.match_gas(gas_pool([300, 100, 50], [1970, 2000, 2010]), Dict("K" => 350.0);
+                                pools=Dict("K" => ["K"]))
+        @test Set(kept.Name) == Set(["u1", "u3"]) && pool_row(rep, "K").error_mw == 0
+    end
+
+    @testset "retirement is never farther from the target than the best run of oldest units, beyond tolerance" begin
+        # 300 random pools of 1 to 10 units (1 to 500 MW) with random targets below their capacity; a run is the
+        # first k units of the order, as the Python version retired them
+        rng, worse = G.NPRandom.default_rng(7), []
+        for _ in 1:300
+            n = G.NPRandom.integers(rng, 10) + 1
+            pmax = [Float64(G.NPRandom.integers(rng, 500) + 1) for _ in 1:n]
+            target = Float64(G.NPRandom.integers(rng, Int(sum(pmax))))
+            pool = gas_pool(pmax, 1950 .+ (1:n))                       # oldest first is the order u1, u2, ...
+            _, rep = G.match_gas(pool, Dict("K" => target); pools=Dict("K" => ["K"]))
+            best_run = minimum(abs(sum(pmax) - sum(pmax[1:k]) - target) for k in 0:n)
+            abs(pool_row(rep, "K").error_mw) <= max(best_run, 0.01) || push!(worse, (pmax, target))
+        end
+        @test isempty(worse)
     end
 
     @testset "a combined zone retires across its zones by age" begin
@@ -40,29 +97,71 @@ pool_row(report, pool) = report[findfirst(==(pool), report.pool), :]
         # C&E has 400 MW against a 300 MW target: e1 (1970, zone E) is older than c1 (2010, zone C)
         @test Set(kept.Name[in(["C", "E"]).(kept.zone)]) == Set(["c1"])
         @test pool_row(rep, "C&E").kept_mw_by_zone == "C 300; E 0"
-        # acorn-julia's split (C 225, E 75) retires both units: each zone has one unit, and cutting 75 MW from C or
-        # 25 MW from E retires it
+        # with acorn-julia's split (C 225, E 75), each zone's one unit is more than twice its gap (300 MW against 75 in
+        # C, 100 against 25 in E), so both units stay; acorn-julia retires both
         t = G.split_combined_zones(Dict("C&E" => 300.0), gas_fleet_table())
         kept, _ = G.match_gas(gas_fleet_table(), Dict(z => t[z] for z in ["C", "E"]); pools=ZONAL)
-        @test sum(kept.Pmax[in(["C", "E"]).(kept.zone)]; init=0.0) == 0
+        @test Set(kept.Name[in(["C", "E"]).(kept.zone)]) == Set(["c1", "e1"])
     end
 
     @testset "targets must name pools" begin
         @test_throws AssertionError G.match_gas(gas_fleet_table(), Dict("C" => 300.0))   # C is part of the C&E pool
     end
 
-    @testset "overshoot matches acorn-julia" begin
+    @testset "a unit is retired only if retiring it brings the pool closer to its target" begin
         kept, _ = G.match_gas(gas_fleet_table(), Dict("A" => 300.0); method="highest_cost_first", pools=ZONAL)
         @test Set(kept.Name[kept.zone .== "A"]) == Set(["a1", "a2"])     # need -50: a3 (50 MW) exactly
         kept, _ = G.match_gas(gas_fleet_table(), Dict("A" => 320.0); method="highest_cost_first", pools=ZONAL)
-        @test sum(kept.Pmax[kept.zone .== "A"]) == 300                   # need -30: retiring a3 overshoots by 20
+        # need -30: retiring a3 leaves A 20 MW short, closer than the 30 MW over of keeping it
+        @test sum(kept.Pmax[kept.zone .== "A"]) == 300
+        kept, _ = G.match_gas(gas_fleet_table(), Dict("A" => 330.0); method="highest_cost_first", pools=ZONAL)
+        # need -20: retiring a3 would leave A 30 MW short, and a1 and a2 are larger, so all three stay
+        @test sum(kept.Pmax[kept.zone .== "A"]) == 350
     end
 
-    @testset "duplication covers a shortfall with unique names" begin
+    @testset "duplication copies units while that brings the pool closer, with unique names" begin
         kept, rep = G.match_gas(gas_fleet_table(), Dict("K" => 250.0); seed=1, pools=ZONAL)
         k = kept[kept.zone .== "K", :]
-        @test sum(k.Pmax) >= 250 && allunique(k.Name)
-        @test pool_row(rep, "K").units_duplicated == 3                   # 80 + 3 x 80 >= 250
+        # 80 + 2 x 80 = 240 MW is 10 MW short, nearer the target than the 70 MW over of a third copy
+        @test sum(k.Pmax) == 240 && allunique(k.Name)
+        @test pool_row(rep, "K").units_duplicated == 2
+    end
+
+    @testset "a pool like F stops 35.8 MW short where the Python version overshot by 291.2 MW" begin
+        # F's 11 units (3,181 MW) against a target 318.8 MW above them. With seed 188 the Python version drew and
+        # copied 140, 143 and 327 MW (291.2 MW over); after the first two, 35.8 MW is left and no unit is less than
+        # twice that (the smallest is 78 MW), so copying stops before the third draw
+        f = [78.0, 143, 84, 304, 140, 390, 378, 392, 618, 327, 327]
+        @test python_duplication(f, 318.8, 188) ≈ 291.2
+        kept, rep = G.match_gas(gas_pool(f, 1990:2000), Dict("K" => 3499.8); seed=188, pools=Dict("K" => ["K"]))
+        @test pool_row(rep, "K").units_duplicated == 2 && pool_row(rep, "K").error_mw ≈ -35.8
+        @test sort(kept.Pmax[endswith.(kept.Name, r"_DUP_\d")]) == [140, 143]
+    end
+
+    @testset "a unit of exactly twice the shortfall is not copied, and copying stops when no unit can help" begin
+        for seed in 0:20                                                # whatever the draws, only the 50 MW unit helps
+            _, rep = G.match_gas(gas_pool([100, 50], [1990, 2000]), Dict("K" => 200.0); seed,
+                                 pools=Dict("K" => ["K"]))
+            @test pool_row(rep, "K").units_duplicated == 1 && pool_row(rep, "K").error_mw == 0
+        end
+        _, rep = G.match_gas(gas_pool([100], [1990]), Dict("K" => 150.0); pools=Dict("K" => ["K"]))
+        @test pool_row(rep, "K").units_duplicated == 0 && pool_row(rep, "K").error_mw == -50
+    end
+
+    @testset "duplication is never farther from the target than the Python version's, beyond tolerance" begin
+        # 300 random pools of 1 to 8 units (1 to 500 MW), shortfalls of 1 to 1,500 MW and seeds; one pool, so both
+        # rules start from the same draws
+        rng, worse = G.NPRandom.default_rng(11), []
+        for _ in 1:300
+            n = G.NPRandom.integers(rng, 8) + 1
+            pmax = [Float64(G.NPRandom.integers(rng, 500) + 1) for _ in 1:n]
+            short, seed = Float64(G.NPRandom.integers(rng, 1500) + 1), G.NPRandom.integers(rng, 10_000)
+            _, rep = G.match_gas(gas_pool(pmax, 1950 .+ (1:n)), Dict("K" => sum(pmax) + short); seed,
+                                 pools=Dict("K" => ["K"]))
+            abs(pool_row(rep, "K").error_mw) <= max(python_duplication(pmax, short, seed), 0.01) + 1e-9 ||
+                push!(worse, (pmax, short, seed))
+        end
+        @test isempty(worse)
     end
 
     @testset "scale zero retires all gas" begin
@@ -73,7 +172,10 @@ pool_row(report, pool) = report[findfirst(==(pool), report.pool), :]
     @testset "the default fleet reads and maps to ACORN's columns" begin
         f = G.read_fleet()
         @test nrow(f) == 227 && allunique(f.Name)
-        @test "zone" in names(f) && "bus_id" in names(f) && all(==(0), f.HeatRateLM_0)
+        @test "zone" in names(f) && "bus_id" in names(f)
+        # the fitted no-load terms are kept, negative ones included
+        @test f.HeatRateLM_0 == G.read_table(joinpath(G.DATA, "existing_thermal_fleet.csv")).HeatRateLM_0
+        @test (count(<(0), f.HeatRateLM_0), count(>(0), f.HeatRateLM_0)) == (38, 83)
     end
 
     @testset "names compared as Python's difflib compares them" begin

@@ -21,7 +21,7 @@ Terms used below:
 | File (`config/gen/`) | Columns ACORN uses | GenX class |
 |---|---|---|
 | `thermal_config.csv` | Name, bus_id, zone, FuelType, UnitType, Pmin, Pmax, maxRamp10, HeatRateLM_1, HeatRateLM_0 | natural_gas (`gas.py`) |
-| `nuclear_config.csv` | Name, bus_id, Pmin, Pmax, maxRamp10 | nuclear |
+| `nuclear_config.csv` | Name, bus_id, Pmin, Pmax, maxRamp10, COST_1 | nuclear |
 | `hydrogen_config.csv` | name, bus_id, zone, pmin, pmax, hydrogen_heat_rate, hydrogen_fuel_price | hydrogen |
 | `pumped_config.csv` | name, bus_id, zone, power_mw, energy_mwh | pumped_hydro |
 | `storage_config.csv` | Name, bus_id, zone, EndCap, EndEnergyCap (efficiency fixed at 0.92) | battery |
@@ -232,13 +232,43 @@ GenX left unchanged (StartCap = EndCap).
   where gas retires; decision 2 of 2026-12-07 sampled only where no gas retires. Every hydrogen unit has a heat rate
   of 6.08 MMBtu/MWh (decision of 2026-12-08), or, with `--hydrogen-heat-rate plant`, the capacity-weighted heat rate
   of the matched units.
+- Gas retirement (decision of 2026-12-16): gas units are still retired whole and in order (oldest first by default),
+  but a unit is retired only if retiring it brings its pool's gas capacity closer to GenX's; otherwise it stays, and the
+  next unit is considered. gas.py retired units in order until the retired capacity covered the excess, so the last unit
+  retired could take the pool below GenX's capacity by up to its size. In the least-cost case, J now keeps 3 MW more
+  than GenX's 3,815 MW, where it had 352 MW less (decision 2 of 2026-12-08), and K 21 MW more, where it had 39 MW less.
+- Gas duplication (decision of 2026-12-16): where GenX has more gas than a pool's units, units are still drawn at
+  random and copied whole, but a drawn unit is copied only if copying it brings the pool's gas capacity closer to
+  GenX's, above or below; otherwise the next unit is drawn. gas.py copied drawn units until the shortfall was covered,
+  so the last copy could take the pool above GenX's capacity by up to its size. In the least-cost case, F now has 41 MW
+  more than GenX's 3,507 MW, where it had 284 MW more (decision 2 of 2026-12-08).
+- Nuclear retirement (decision of 2026-12-16): existing nuclear units are retired oldest first, by Gold Book
+  in-service date, each only if retiring it brings the pool's nuclear closer to GenX's existing nuclear (the rule for
+  gas), so a pool can keep a reactor and end above GenX's capacity, by at most half that reactor's size. siting.py
+  retired units until the retired capacity covered the excess. GenX keeps all of New York's existing nuclear in the
+  least-cost and MGA solutions of the base and policy studies, so the nuclear written for them is unchanged.
 - `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
   bus, and hydrogen at the buses of its matched gas units, in proportion to their capacity, or split by zone load
   where the units lie outside the pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat
   rate of the matched units at its bus when they are in the pool, and of all the matched units otherwise.
-- Existing nuclear units are retired oldest first, by Gold Book in-service date, to GenX's existing nuclear in the
-  pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
+- New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.
+- Nuclear's cost (decision of 2026-12-16; it replaces the last sentence of the neighbors' hydrogen item below, which
+  kept nuclear's fixed cost): each nuclear unit, in New York and in the neighbor regions, takes GenX's cost: the fuel
+  price, averaged over the hours of `Fuels_data.csv`, times the heat rate, plus variable O&M. The neighbors' nuclear
+  units also take their GenX resource's heat rate. In Current_Policy_p3 that is about $11.04/MWh for existing nuclear
+  and $11.43/MWh for new nuclear. ACORN had priced New York's nuclear at $1.10/MWh and neighbors.py the neighbors' at
+  $9/MWh, neither with a source. Biomass keeps its fixed cost.
+- Nuclear output floors (decision of 2026-12-16): New York's nuclear units and the neighbors' get `floor_practice`,
+  taken from how nuclear stations are run, and `floor_engineering`, set by reactor design, each a fraction of available
+  capacity; ACORN's `output_floor` key chooses one. New York does not get a floor of 1.0: as more wind and solar come
+  on, its plants may be run differently. New York, ISO-NE and PJM take the practice floor of Bruce (0.6), the Ontario
+  station that follows load, and as the engineering floor the European Utility Requirements' minimum for continuous
+  operation (0.5). Ontario's other stations, Darlington and Pickering, run at full power as baseload (practice 0.97),
+  and every CANDU unit has an engineering floor of 0.6, its poison-out limit. GenX lumps Ontario's 13,204 MW of nuclear
+  into one resource, so IESO takes Bruce's 6,300 MW (as IESO's Supply Overview lists it) at 0.6 and the rest at 0.97, a
+  practice floor of 0.79; new nuclear in Ontario is assumed to run as Darlington and Pickering do. The values and their
+  sources are in `src/data/nuclear_output_floors.csv` and `src/data/README.md`.
 - PJM ties (decision of 2026-12-14): the fixed limits are the columns `fixed_import_mw` and `fixed_export_mw` of
   `src/data/genx_tie_map.csv`, and `ties` holds each to the Source's static limit. `--fixed-cap` sets a Source's cap in
   both directions, in place of GenX's flows or the tie map's fixed limits.

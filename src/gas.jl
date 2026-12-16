@@ -18,9 +18,10 @@ end
     read_fleet(path=nothing; fuel_prices=nothing)
 
 The existing thermal fleet (default: the package's src/data/existing_thermal_fleet.csv), with zone and bus_id columns,
-unique names (a duplicated name gets _<PTID>), heat_rate = HeatRateLM_1, HeatRateLM_0 = 0, and COST_1 (\$/MWh) =
-HeatRateLM_1 x the mean weekly gas price of the unit's zone in `fuel_prices` (NaN for units on other fuels), or the
-heat rate without `fuel_prices`.
+unique names (a duplicated name gets _<PTID>), heat_rate = HeatRateLM_1, and COST_1 (\$/MWh) = HeatRateLM_1 x the mean
+weekly gas price of the unit's zone in `fuel_prices` (NaN for units on other fuels), or the heat rate without
+`fuel_prices`. HeatRateLM_0, the no-load term of the fitted heat-rate curve (MMBtu/h), is kept as the table gives it;
+38 of the default fleet's 227 are negative.
 """
 function read_fleet(path=nothing; fuel_prices=nothing)
     f = read_table(something(path, joinpath(DATA, "existing_thermal_fleet.csv")); types=Dict("Zone" => String))
@@ -32,7 +33,6 @@ function read_fleet(path=nothing; fuel_prices=nothing)
     f.Name = [counts[n] > 1 ? "$(n)_$(p)" : n for (n, p) in zip(f.Name, f.PTID)]
     allunique(f.Name) || error("unit names must be unique")
     f.heat_rate = f.HeatRateLM_1
-    f.HeatRateLM_0 = zeros(nrow(f))
     if fuel_prices !== nothing
         p = read_table(fuel_prices)
         price = Dict(c => np_mean(p[!, c]) for c in names(p) if c != "TimeStamp")
@@ -159,7 +159,46 @@ end
 The kept and duplicated gas units, and a report with one row per pool. `targets` maps each pool to its target gas
 capacity (MW); `pools` maps a pool to its NYISO zones (default POOLS, GenX's NY zones). Units are retired and
 duplicated within a pool, whichever of its zones they are in. The random draws (duplication, and `method="random"`)
-are numpy's `default_rng(seed)` draws (NPRandom), so they pick the units that the Python version picked.
+are numpy's `default_rng(seed)` draws (NPRandom), so they pick the units that the Python version picked until a pool
+first draws a different number of times (see duplication below).
+
+In a pool with more gas capacity than its target, whole units are retired, never part of one, in the order of
+`retirement_order`. The gap is the capacity still to retire: the pool's capacity minus the target, less the Pmax of
+the units retired so far. Each unit in turn is retired if its Pmax is less than twice the gap, which is when retiring
+it leaves the pool closer to the target (Pmax is positive), and kept otherwise. A unit of exactly twice the gap is
+kept, since retiring it would leave the pool no closer and a later unit may still close the gap. Retirement stops when
+the gap is within `tolerance` of zero or below zero (the last unit retired overshot the target), or when no units are
+left. The Python version retired units in order until the gap was closed, so the last unit retired could take the pool
+below its target by up to that unit's size.
+
+Unless it stops within `tolerance` of the target, the rule ends at least as close to the target as retiring the first
+k units of the order would, for any k. Every retirement brings the pool closer to the target. Until the rule first
+keeps a unit, it has retired the first units of the order, so it is at least as close as any shorter run of them; if
+it has overshot, it stops, and any longer run overshoots further; if it has run out of units, there is no longer run.
+If it keeps a unit, let g be the gap when it reaches that unit. Runs that end before the unit are no closer than the
+rule was then, which is g. Every run that includes the unit overshoots by at least g, since the unit is at least twice
+g. The rule ends within g of the target, since its later retirements only bring it closer. The rule does not try
+every combination of units: with a 10 MW gap and units of 6, 5 and 5 MW in that order, it retires the first two (1 MW
+too many), where the last two would close the gap exactly.
+
+A pool with less gas capacity than its target copies its units by the same rule. Units are drawn at random, with
+replacement, and a drawn unit is copied only if its Pmax is above 0 MW and less than twice the shortfall still to
+cover, which is when copying it brings the pool closer to the target, above or below; otherwise the next unit is
+drawn. A unit of exactly twice the shortfall is not copied. Copying stops when the shortfall is within `tolerance` of
+zero or below zero, or when no unit of the pool can be copied. The loop ends with probability one: each copy shrinks
+the shortfall by at least the pool's smallest unit above 0 MW, and while copying goes on, at least one of the pool's n
+units can be copied, so each draw has probability at least 1/n of being one.
+
+The Python version copied drawn units until the shortfall was covered, so the last copy could take the pool above its
+target by up to that unit's size. Given the same draws, the rule ends within `tolerance` of the target or no farther
+from it than the Python version did. Every unit the Python version drew before the one that took it to or past the
+target is less than twice the shortfall left, so the rule copies those units too, unless it stops within `tolerance`
+first. If copying that last unit brings the pool closer, the rule copies it and ends where the Python version did.
+Otherwise the unit is at least twice the shortfall, so the Python version ended at least as far above the target as
+the pool then is below it; the rule skips the unit, or stops if no unit can help, and its later copies only bring the
+pool closer. The draws are the Python version's until a pool first draws a different number of times: more where the
+rule skips a drawn unit, fewer where it stops before the Python version's last draw. After that, draws come from other
+places in numpy's stream, so the pools after it (in sorted order) can draw other units.
 """
 function match_gas(fleet::AbstractDataFrame, targets::AbstractDict; method::AbstractString="oldest_first",
                    seed::Integer=0, tolerance::Real=0.01, pools=nothing)
@@ -179,22 +218,25 @@ function match_gas(fleet::AbstractDataFrame, targets::AbstractDict; method::Abst
         diff = target - existing
         retired, dups = String[], DataFrame[]
         if diff < -tolerance
-            done = 0.0
+            gap = -diff                                 # MW still to retire; negative once retirements overshoot
             for i in retirement_order(units, method, rng)
-                done >= -diff && break
+                gap <= tolerance && break               # within tolerance, or overshot (no unit could then help)
+                units.Pmax[i] < 2gap || continue        # retiring it would not bring the pool closer: keep it
                 push!(retired, units.Name[i])
-                done += units.Pmax[i]
+                gap -= units.Pmax[i]
             end
         elseif diff > tolerance && nrow(units) > 0
-            added, count = 0.0, Dict{String, Int}()
-            while added < diff
+            short, count = diff, Dict{String, Int}()    # MW still to add; negative once a copy overshoots
+            helps(mw) = 0 < mw < 2short                 # copying such a unit brings the pool closer to its target
+            while short > tolerance && any(helps, units.Pmax)
                 i = NPRandom.integers(rng, nrow(units)) + 1
+                helps(units.Pmax[i]) || continue        # copying it would not bring the pool closer: draw again
                 name = units.Name[i]
                 count[name] = get(count, name, 0) + 1
                 row = units[i:i, :]
                 row.Name = ["$(name)_DUP_$(count[name])"]
                 push!(dups, row)
-                added += units.Pmax[i]
+                short -= units.Pmax[i]
             end
         end
         keep = units[.!in(Set(retired)).(units.Name), :]
@@ -231,11 +273,14 @@ Based on acorn-julia `src/python/prepare_inputs.py` (`match_ng_capacity`, `split
      the other six covers one zone. Units are retired or duplicated within a pool, whichever of its zones they are in.
      With `split_combined`, the C&E and G-I targets are split in proportion to each zone's existing gas capacity and
      each NYISO zone is its own pool, as in acorn-julia.
-  3. In a pool with more gas capacity than its target, units are retired one at a time (by default oldest first)
-     until the retired capacity reaches the excess; retiring the last unit can take the pool below its target, as in
-     acorn-julia. In a pool with less gas capacity than its target, units of the pool are drawn at random, with
-     replacement, and duplicated (named <Name>_DUP_<n>) until the shortfall is covered; a pool with no gas units gets
-     none (no_units_to_duplicate in the report).
+  3. In a pool with more gas capacity than its target, whole units are retired in order (by default oldest first),
+     each only if retiring it brings the pool's gas capacity closer to the target, so a large unit can stay while
+     units after it in the order are retired (the rule is in `match_gas`'s docstring). acorn-julia retires units until
+     the retired capacity reaches the excess, so the last unit it retires can take the pool below its target by up to
+     that unit's size. In a pool with less gas capacity than its target, units of the pool are drawn at random, with
+     replacement, and a drawn unit is copied (named <Name>_DUP_<n>) only if copying it brings the pool's gas capacity
+     closer to the target. acorn-julia copies drawn units until the shortfall is covered. A pool with no gas units
+     gets none (no_units_to_duplicate in the report).
   4. Units on other fuels (fuel oil, kerosene, coal) are all retired, as in acorn-julia; the least-cost solution of
      GenX's inputs_p3 base study has none of these in NY.
 `scale` multiplies the GenX targets: 1 matches GenX's gas capacity, 0 retires every gas unit, and values in between
@@ -250,8 +295,8 @@ src/data/README.md).
 
 Fuel cost (COST_1, \$/MWh) = HeatRateLM_1 x the mean of the zone's weekly gas prices in `fuel_prices`, using
 nygrid2sienna's mapping from zone to price column; without `fuel_prices`, COST_1 is the heat rate.
-highest_cost_first and lowest_cost_first sort by it; ACORN's FULL_SIMULATION.jl does not read it. HeatRateLM_0 is set
-to 0, as nygrid2sienna does for its 2040 cases (38 of the 227 fitted no-load terms are negative).
+highest_cost_first and lowest_cost_first sort by it; ACORN's FULL_SIMULATION.jl does not read it. HeatRateLM_0 keeps
+the fleet's fitted no-load term (38 of the 227 are negative); nygrid2sienna sets it to 0 for its 2040 cases.
 
 Writes `out` (thermal_config.csv in ACORN's columns, kept units only), <out stem>_matching.csv (per pool: existing,
 target and kept MW, units retired and duplicated, kept MW per zone) and <out stem>_retired.csv (the retired gas units

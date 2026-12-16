@@ -237,7 +237,11 @@ GenX left unchanged (StartCap = EndCap).
   next unit is considered. gas.py retired units in order until the retired capacity covered the excess, so the last unit
   retired could take the pool below GenX's capacity by up to its size. In the least-cost case, J now keeps 3 MW more
   than GenX's 3,815 MW, where it had 352 MW less (decision 2 of 2026-12-08), and K 21 MW more, where it had 39 MW less.
-  Where GenX has more gas than a pool's units, units are still duplicated until the shortfall is covered.
+- Gas duplication (decision of 2026-12-16): where GenX has more gas than a pool's units, units are still drawn at
+  random and copied whole, but a drawn unit is copied only if copying it brings the pool's gas capacity closer to
+  GenX's, above or below; otherwise the next unit is drawn. gas.py copied drawn units until the shortfall was covered,
+  so the last copy could take the pool above GenX's capacity by up to its size. In the least-cost case, F now has 41 MW
+  more than GenX's 3,507 MW, where it had 284 MW more (decision 2 of 2026-12-08).
 - `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
   bus, and hydrogen at the buses of its matched gas units, in proportion to their capacity, or split by zone load
   where the units lie outside the pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat

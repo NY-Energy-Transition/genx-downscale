@@ -36,7 +36,10 @@ the `runs/*/construct_inputs.ipynb` notebooks), with these differences:
 - a gas unit is retired only if retiring it brings its pool's gas capacity closer to GenX's, so a pool keeps a large
   unit when retiring it would leave the pool further below GenX's capacity than keeping it leaves the pool above.
   acorn-julia retires units until the retired capacity covers the excess, so the last unit it retires can take the pool
-  below GenX's capacity by up to that unit's size;
+  below GenX's capacity by up to that unit's size. Where GenX has more gas than a pool's units, units are drawn at
+  random and a drawn unit is copied only if that brings the pool closer to GenX's capacity. acorn-julia copies drawn
+  units until the shortfall is covered, so the last copy can take the pool above GenX's capacity by up to that unit's
+  size;
 - for new onshore wind and utility solar, each candidate project area (CPA) of a cluster that lies in New York
   becomes a site, and the cluster's New York CPAs are scaled to sum to its capacity; acorn-julia keeps only the first
   CPA of each utility solar cluster, so the whole cluster sits at one point, and builds no new onshore wind;
@@ -306,7 +309,8 @@ tolerance, because it repeats the Python version's random draws, sums, trigonome
 - random draws (gas retirement with `build --gas-method random` or `gas --method random`, duplicated gas units and the
   gas units sampled for hydrogen) are numpy's `default_rng(seed)` draws: `src/nprandom.jl` implements numpy's PCG64
   generator, its SeedSequence seeding and the `permutation` and `integers` methods, so with the same seed the Julia
-  version picks the units the Python version picked;
+  version picks the units the Python version picked until a pool's gas duplication draws a different number of times
+  (below);
 - sums are taken in the order numpy and pandas take them: a column's sum is pairwise, a row's sum adds the columns in
   order, and a sum by group is its first value plus the pairwise sum of the rest when the rows are sorted by group and
   hold no NaN, and a Kahan sum otherwise, as pandas 3.1.2 chooses;
@@ -351,15 +355,17 @@ those columns, and `genx_lc.sh` reports `config/gen/thermal_config.csv` and `con
 different. The fixture's GenX case has the `resources/Thermal.csv` and `system/Fuels_data.csv` that `build` reads for
 the nuclear costs.
 
-Gas retirement differs from the Python version's (decision of 2026-12-16 in `docs/design.md`): a unit is retired
-only if retiring it brings its pool closer to GenX's gas capacity, where the Python version retired units until the
-excess was covered. The parity manifest and the copies in `test/parity/python/` hold the Julia version's outputs for
-the 22 files this changes: `thermal_config.csv`, `thermal_config_matching.csv` and `thermal_config_retired.csv` in the
-six cases that match gas, `capacity_check.csv` in `default` and `variant`, and `hydrogen_config.csv` and
-`hydrogen_report.csv` in `variant`, whose hydrogen units take the heat rate of the retired gas units. They were
-written by running the cases of `cases.txt` with this version and replacing those entries and copies;
-`record_python.sh` would put the Python version's back. In genx_lc the change alters the three thermal files,
-`capacity_check.csv` and `hydrogen_report.csv`.
+Gas retirement and gas duplication differ from the Python version's (decisions of 2026-12-16 in `docs/design.md`). A
+unit is retired, or a drawn unit copied, only if that brings its pool closer to GenX's gas capacity; the Python version
+retired units until the excess was covered and copied drawn units until the shortfall was covered. With a given seed the
+draws are the Python version's until a pool first draws a different number of times, more where a drawn unit is not
+copied and fewer where copying stops before the Python version's last draw, and the pools after it can then draw other
+units. The parity manifest and the copies in `test/parity/python/` hold the Julia version's outputs for the 22 files
+these change: `thermal_config.csv`, `thermal_config_matching.csv` and `thermal_config_retired.csv` in the six cases that
+match gas, `capacity_check.csv` in `default` and `variant`, and `hydrogen_config.csv` and `hydrogen_report.csv` in
+`variant`, whose hydrogen units take the heat rate of the retired gas units. They were written by running the cases of
+`cases.txt` with this version and replacing those entries and copies; `record_python.sh` would put the Python version's
+back. In genx_lc the changes alter the three thermal files, `capacity_check.csv` and `hydrogen_report.csv`.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

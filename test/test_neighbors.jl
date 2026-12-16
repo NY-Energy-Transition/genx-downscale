@@ -305,6 +305,44 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                      "has no hydrogen column")
     end
 
+    @testset "growth from EFS" begin
+        fx7 = neighbor_fixture(scratch())
+        run7 = only(fx7.runs)
+        # New York's monthly sums over 2001: baseline 200 MW an hour, ResStock 20m and ComStock 20 (fixture)
+        scaling = Dict("base" => 1.2, "res" => 0.5, "com" => 2.0)
+        growth = DataFrame(region=["NY", "ISONE", "PJM_East", "PJM_Rest"], base_twh=1.0,
+                           other=[0.1, 0.05, 0.2, -0.1], res=[0.05, 0.1, 0.05, 0.0], com=[0.02, 0.02, 0.01, 0.04],
+                           ev=0.0)
+        f = G.monthly_factors(fx7.load_dir, scaling, [2001]; growth)
+        @test names(f) == ["region", "month", "factor"]
+        @test f.region == repeat(first.(G.NEIGHBOR_BUSES); inner=12) && f.month == repeat(1:12, 4)
+        factor(r) = f[f.region .== r, :factor]
+        ny = [round(1.4 + 0.05m; digits=4) for m in 1:12]         # (1.2 x 200 + 0.5 x 20m + 2 x 20) / 200
+        @test G.monthly_factors(fx7.load_dir, scaling, [2001]).factor == ny
+        @test factor("IESO") == ny                                 # no EFS profiles: New York's factors
+        # 1 + 0.2 g_other + 0.5 g_res (20m / 200) + 2 g_com (20 / 200)
+        @test factor("ISONE") ≈ [1 + 0.2 * 0.5 + 0.05m * 2 + 0.2 * 1 for m in 1:12]
+        @test factor("PJM_East") ≈ [1 + 0.2 * 2 + 0.05m * 1 + 0.2 * 0.5 for m in 1:12]
+        @test factor("PJM_Rest") ≈ fill(1 - 0.2 + 0.2 * 2, 12)
+        # New York's own growth gives New York's factors
+        same = DataFrame(region=["NY", "ISONE"], base_twh=1.0, other=0.1, res=0.05, com=0.02, ev=0.0)
+        @test G.monthly_factors(fx7.load_dir, scaling, [2001]; growth=same).factor[1:12] ≈ ny
+
+        redirect_stdout(() -> build_neighbors(fx7.table, run7; load_dir=fx7.load_dir, years=[2001], growth), devnull)
+        written = nb_read(run7, "monthly_factors.csv")
+        @test names(written) == ["region", "month", "factor"] && nrow(written) == 48
+        @test written.factor == G.monthly_factors(fx7.load_dir, NB_SCALING, [2001]; growth).factor
+
+        bad(g) = () -> G.monthly_factors(fx7.load_dir, scaling, [2001]; growth=g)
+        @test throws(bad(growth[2:end, :]), ArgumentError, "needs one row for NY")
+        @test throws(bad(vcat(growth, DataFrame(region="PJM", base_twh=1.0, other=0.0, res=0.0, com=0.0, ev=0.0))),
+                     ArgumentError, "regions PJM, which are not neighbor regions")
+        @test throws(bad(DataFrame(region=["NY"], base_twh=1.0, other=0.1, res=0.0, com=0.02, ev=0.0)),
+                     ArgumentError, "New York's EFS growth in res is 0.0")
+        @test throws(bad(DataFrame(region=["NY", "ISONE"], base_twh=1.0, other=[0.1, -1.0], res=0.05, com=0.02,
+                                   ev=0.0)), ArgumentError, "ISONE's monthly factors from EFS are not all positive")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
@@ -317,5 +355,31 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         write(table, "region,bus_id,share\nPJM_East,124,0.5\nPJM_East,125,0.5\n")
         @test redirect_stdout(() -> G.run_command(vcat(args, ["--bus-shares", table]); testing=true), devnull) == 0
         @test nb_read(run3, "loads.csv")[6:7, :share] == [0.5, 0.5]
+
+        # --growth efs reads EFS's state files: New York's and those of each region's states
+        efs = joinpath(dirname(run3), "efs")
+        mkpath(efs)
+        grow = Dict("NY" => (110.0, 30.0), "ISONE" => (101.0, 40.0), "PJM_East" => (120.0, 20.0),
+                    "PJM_Rest" => (105.0, 25.0))                     # 2040's other and heating load, MW
+        for (region, states) in ["NY" => ["NY"]; G.EFS_STATES], state in states
+            other, heat = grow[region]
+            rows = ["Year,LocalHourID,Sector,Subsector,LoadMW", "2018,1,Industrial,other,100",
+                    "2018,1,Residential,space heating and cooling,20", "2018,1,Commercial,water heating,10",
+                    "2040,1,Industrial,other,$other", "2040,1,Residential,space heating and cooling,$heat",
+                    "2040,1,Commercial,water heating,11"]
+            write(G.efs_path(efs, "High", "Moderate", state), join(rows, "\n") * "\n")
+        end
+        ny = nb_read(run3, "monthly_factors.csv").factor
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "efs"]); testing=true), ArgumentError,
+                     "--growth efs needs --efs-dir")
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--growth", "efs", "--efs-dir", efs]); testing=true),
+                              devnull) == 0
+        f = nb_read(run3, "monthly_factors.csv")
+        growth = G.efs_growth(efs, "High", "Moderate", 2040)
+        @test f.factor == G.monthly_factors(fx3.load_dir, NB_SCALING, 2001:2002; growth).factor
+        @test f.factor[f.region .== "IESO"] == ny
+        @test f.factor[f.region .== "ISONE"] != f.factor[f.region .== "PJM_East"]
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "efs", "--efs-dir", efs, "--efs-year", "2030"]);
+                                         testing=true), ArgumentError, "has no year 2030")
     end
 end

@@ -242,6 +242,15 @@ columns ISONE, PJM_East, PJM_Rest and IESO, as in NY-Energy-Transition/ny-load-m
 capacity factors (`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`, `neighbor_hydro_<year>.csv`) from
 `TIMESERIES_DIR`; this package does not write them.
 
+`--growth` sets how the neighbors' load grows from its 2019 level, through `monthly_factors.csv`. With `ny`, the
+default, every region takes New York's monthly factors, and the file has columns month and factor. With `efs`, each
+region's factors scale New York's growth in other load, ResStock and ComStock by the region's growth in an EFS
+scenario relative to New York's (`--efs-electrification`, `--efs-technology` and `--efs-year`; High, Moderate and
+2040 by default), and the file has columns region, month and factor. `--efs-dir` holds the scenario's profiles of New
+York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as NY-Energy-Transition/ny-load-model's
+`download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. ACORN reads the region column
+from NY-Energy-Transition/ACORN.jl#48 on; earlier versions need the default.
+
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
 (`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. A solution with hydrogen in a neighbor zone

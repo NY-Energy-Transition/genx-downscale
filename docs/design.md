@@ -255,6 +255,11 @@ GenX left unchanged (StartCap = EndCap).
     660 MW, plus the 53 MW it builds from K to PJM_East). With these limits, ACORN's PJM Sources can import up to 3,865
     MW in an hour and export up to 2,950 MW (weather year 2012, with Neptune at its static 660 MW). So ACORN can import
     2,102 MW more from PJM than GenX planned with, all of it on the three ties that GenX's network lacks.
+- GenX's calendar (decision of 2026-12-15): GenX's hours are the 8,760 hours of 2012 from 1 January (EST), with 29
+  February, so they end on 30 December. `ties` dates GenX's representative days from 1 January 2012 and counts the days
+  between a GenX day and an ACORN day by month and day (29 February as 28 February). The Python version dated them on
+  a 365-day year, a day late from March; the parity cases pass `--genx-first-day 2001-01-01` to keep its dates. For
+  the least-cost case in 2012 weather, 13 of the 365 days then match another representative day.
 - PJM_East and PJM_Rest (decision of 2026-12-14): `neighbors` keeps GenX's two PJM zones apart, as the regions PJM_East
   (ACORN's buses 124 and 125) and PJM_Rest (132, 134 and 138), where it had summed them as PJM. Juniata (bus 132) has no
   tie to New York, so its tie-rating share of PJM_Rest's load and capacity is 0. Vivek also decided that day that the

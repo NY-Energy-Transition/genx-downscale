@@ -337,6 +337,7 @@ There is no documentation site. The code is in `src/`:
 | `ties.jl` | `build_ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
 | `transmission.jl` | `add_transmission`, `read_expansion` | a run's `config/grid/interfaceflow_limits.csv` and `external_interconnects.csv` with a GenX solution's transmission builds added, and `transmission_expansion.csv` |
 | `neighbors.jl` | `build_neighbors` | a run's `config/neighbors/`: the load shares of the external buses of ISO-NE, PJM_East, PJM_Rest and IESO, monthly load factors, and the regions' thermal, wind and solar, hydro and storage units |
+| `efs.jl` | `efs_growth` | (reader) EFS's growth from 2018 by component for New York and each neighbor region (whole states), from ny-load-model's state files |
 | `genx.jl` | `read_capacity` | (reader) one table of NY resources with class and capacity |
 | `zones.jl` | | (constants) GenX zones and the NYISO zones each covers |
 | `goldbook.jl` | `write_goldbook` | `goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |

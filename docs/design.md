@@ -283,6 +283,21 @@ GenX left unchanged (StartCap = EndCap).
   factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
   series of its own. With `efs` the file has a region column, which ACORN reads from
   NY-Energy-Transition/ACORN.jl#48.
+- Neighbors' thermal units by fuel and unit type (decision of 2026-12-16): the neighbors' thermal units can be merged
+  into one representative unit per fuel and UnitType at each bus (`thermal = "type"`), for an approximate merit order
+  and a smaller model; exact dispatch of the neighbors' fleets is not needed. Gas combined cycles and combustion
+  turbines stay apart because they peak differently. Gas steam units, a small share of the gas fleet with the
+  turbines' heat rate, count as combustion turbines (`MERGED_UNIT_TYPE`); the steam units of other fuels keep their
+  UnitType. Pmax and the ramps are summed, and the heat rates and COST_1, the columns ACORN prices a unit by, are
+  averaged weighted by Pmax. Each fuel has one fuel price column in a region, so the merged unit keeps it. For the
+  least-cost solution, 98 units become 50; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
+  turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02 and 29,739 MW at 10.41. `units`, one unit per
+  technology and bus, stays the default.
+- Neighbors' storage by bus (decision of 2026-12-16): the neighbors' storage units can be merged into one unit per bus
+  (`storage = "bus"`), with the bus's summed power (EndCap) and energy (EndEnergyCap), so a bus's batteries and pumped
+  storage become one unit whose duration is their energy over their power. ACORN builds every neighbor storage unit
+  with New York's efficiency and costs, so no other parameter is merged. For the least-cost solution, 28 units become
+  11. `units` stays the default.
 - Neighbors' load from GenX's demand (decision of 2026-12-16): `--growth genx` scales each region's network load
   (ny-load-model's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's demand in the region's zone,
   month by month; other weather years keep the network's variation with temperature. factor_r(m) is GenX's demand in

@@ -355,17 +355,18 @@ those columns, and `genx_lc.sh` reports `config/gen/thermal_config.csv` and `con
 different. The fixture's GenX case has the `resources/Thermal.csv` and `system/Fuels_data.csv` that `build` reads for
 the nuclear costs.
 
-Gas retirement and gas duplication differ from the Python version's (decisions of 2026-12-16 in `docs/design.md`). A
-unit is retired, or a drawn unit copied, only if that brings its pool closer to GenX's gas capacity; the Python version
-retired units until the excess was covered and copied drawn units until the shortfall was covered. With a given seed the
-draws are the Python version's until a pool first draws a different number of times, more where a drawn unit is not
-copied and fewer where copying stops before the Python version's last draw, and the pools after it can then draw other
-units. The parity manifest and the copies in `test/parity/python/` hold the Julia version's outputs for the 22 files
-these change: `thermal_config.csv`, `thermal_config_matching.csv` and `thermal_config_retired.csv` in the six cases that
-match gas, `capacity_check.csv` in `default` and `variant`, and `hydrogen_config.csv` and `hydrogen_report.csv` in
-`variant`, whose hydrogen units take the heat rate of the retired gas units. They were written by running the cases of
-`cases.txt` with this version and replacing those entries and copies; `record_python.sh` would put the Python version's
-back. In genx_lc the changes alter the three thermal files, `capacity_check.csv` and `hydrogen_report.csv`.
+Gas retirement, gas duplication and nuclear retirement differ from the Python version's (decisions of 2026-12-16 in
+`docs/design.md`). A gas or nuclear unit is retired, or a drawn gas unit copied, only if that brings its pool closer to
+GenX's capacity; the Python version retired units until the excess was covered and copied drawn units until the
+shortfall was covered. With a given seed the draws are the Python version's until a pool first draws a different number
+of times, more where a drawn unit is not copied and fewer where copying stops before the Python version's last draw, and
+the pools after it can then draw other units. The parity manifest and the copies in `test/parity/python/` hold the Julia
+version's outputs for the 26 files these change: `thermal_config.csv`, `thermal_config_matching.csv` and
+`thermal_config_retired.csv` in the six cases that match gas, `capacity_check.csv`, `nuclear_config.csv` and
+`nuclear_report.csv` in `default` and `variant`, and `hydrogen_config.csv` and `hydrogen_report.csv` in `variant`, whose
+hydrogen units take the heat rate of the retired gas units. They were written by running the cases of `cases.txt` with
+this version and replacing those entries and copies; `record_python.sh` would put the Python version's back. In genx_lc
+the changes alter the three thermal files, `capacity_check.csv` and `hydrogen_report.csv`.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

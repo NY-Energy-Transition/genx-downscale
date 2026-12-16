@@ -283,6 +283,13 @@ GenX left unchanged (StartCap = EndCap).
   factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
   series of its own. With `efs` the file has a region column, which ACORN reads from
   NY-Energy-Transition/ACORN.jl#48.
+- Neighbors' thermal units by fuel (decision of 2026-12-16): the neighbors' thermal units can be merged into one
+  representative unit per fuel at each bus (`thermal = "fuel"`), for an approximate merit order and a smaller model;
+  exact dispatch of the neighbors' fleets is not needed. Pmax and the ramps are summed, and the heat rates and COST_1,
+  the columns ACORN prices a unit by, are averaged weighted by Pmax. Each fuel has one fuel price column in a region,
+  so the merged unit keeps it. The merged unit takes the UnitType of its largest capacity, one of the prime movers
+  ACORN maps. For the least-cost solution, 98 units become 39; the gas heat rate is 7.24 MMBtu/MWh in ISONE, 7.17 in
+  PJM_East, 8.42 in PJM_Rest and 10.5 in IESO. `units`, one unit per technology and bus, stays the default.
 
 ## Port to Julia (2026-12-13)
 

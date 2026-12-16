@@ -251,6 +251,11 @@ York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as NY-Energy-Tra
 `download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. ACORN reads the region column
 from NY-Energy-Transition/ACORN.jl#48 on; earlier versions need the default.
 
+`--thermal` sets the neighbors' thermal units. With `units`, the default, `thermal_config.csv` has one unit per GenX
+technology and bus. With `fuel`, it has one unit per region, bus and fuel, named like `ISONE_gas_21` (`merge_thermal`):
+capacity and ramps are summed, heat rates and costs averaged weighted by capacity, and the UnitType is that of the
+largest capacity, so a bus's gas combined cycles, turbines and steam units become one gas unit.
+
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
 (`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. A solution with hydrogen in a neighbor zone

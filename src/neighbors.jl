@@ -39,6 +39,15 @@ const NEIGHBOR_THERMAL = [
     (r"hydrogen_.*_ct", ("Combustion Turbine", "Hydrogen", nothing, nothing, nothing)),
     (r"hydrogen_.*_cc", ("Combined Cycle", "Hydrogen", nothing, nothing, nothing)),
 ]
+"""The label of each thermal FuelType in the name of a unit that `merge_thermal` writes, such as ISONE_gas_21."""
+const NEIGHBOR_FUEL_LABEL = Dict("Natural Gas" => "gas", "Coal" => "coal", "Uranium" => "nuclear",
+                                 "Biomass" => "biomass", "Hydrogen" => "hydrogen")
+"""Thermal columns that `merge_thermal` sums (capacity and ramps) and averages weighted by Pmax (heat rates and
+costs); it takes every other column from the group's first unit."""
+const MERGED_SUM = ("Pmax", "Pmin", "maxRampAgc", "maxRamp10", "maxRamp30", "maxRamp60")
+const MERGED_MEAN = ("HeatRateLM_1", "HeatRateLM_0", "HeatRateLM_R2", "HeatRateQM_2", "HeatRateQM_1", "HeatRateQM_0",
+                     "HeatRateQM_R2", "heat_rate", "COST_1")
+
 """Wind and solar technologies: (pattern found in the technology name, technology for the capacity factors)."""
 const NEIGHBOR_RENEWABLE = [(r"offshore", "offshore_wind"), (r"landbasedwind|onshore_wind", "onshore_wind"),
                             (r"utilitypv|solar_photovoltaic", "utility_pv"),
@@ -281,9 +290,50 @@ function write_rows(path::AbstractString, rows::DataFrame)
     return path
 end
 
+"""The name of the unit that `merge_thermal` writes for a region's `fuel` (a FuelType) at bus `bus`."""
+fuel_unit_name(region, fuel, bus) =
+    "$(region)_$(get(NEIGHBOR_FUEL_LABEL, fuel, replace(lowercase(fuel), r"\W+" => "_")))_$(bus)"
+
+"""
+    merge_thermal(thermal)
+
+One unit for each region, bus and FuelType of the neighbors' thermal table `thermal` (as `build_neighbors` builds it),
+named by `fuel_unit_name`, such as ISONE_gas_21. Pmax, Pmin and the ramps are summed (`MERGED_SUM`); heat rates and
+COST_1 are averaged weighted by Pmax (`MERGED_MEAN`). The UnitType is that of the group's largest capacity, so a bus's
+gas combined cycles, turbines and steam units become one unit of the type with the most MW. The units of a group share
+one fuel_price_column. The rows are sorted by region (in the order of `NEIGHBOR_BUSES`), bus and FuelType.
+"""
+function merge_thermal(thermal::AbstractDataFrame)
+    nrow(thermal) == 0 && return thermal
+    order = Dict(r => i for (i, r) in enumerate(first.(NEIGHBOR_BUSES)))
+    keys_ = unique([(r.region, Int(r.bus_id), String(r.FuelType)) for r in eachrow(thermal)])
+    sort!(keys_; by=k -> (order[k[1]], k[2], k[3]))
+    rows = DataFrame()
+    for (region, bus, fuel) in keys_
+        g = thermal[(thermal.region .== region) .& (thermal.bus_id .== bus) .& (thermal.FuelType .== fuel), :]
+        columns = unique(g.fuel_price_column)
+        length(columns) == 1 || throw(ArgumentError("$region's $fuel units at bus $bus have fuel price columns " *
+                                                    "$(join(columns, ", ")); merged units need one"))
+        P = Float64.(g.Pmax)
+        capacity = Dict{String,Float64}()
+        for (u, p) in zip(g.UnitType, P)
+            capacity[u] = get(capacity, u, 0.0) + p
+        end
+        unit = first(sort(unique(g.UnitType); by=u -> -capacity[u]))    # sort is stable: ties keep the first
+        row = Dict{String,Any}()
+        for c in names(g)
+            row[c] = c in MERGED_SUM ? foldl(+, Float64.(g[!, c])) :
+                     c in MERGED_MEAN ? foldl(+, P .* Float64.(g[!, c])) / foldl(+, P) : g[1, c]
+        end
+        row["Name"], row["UnitType"] = fuel_unit_name(region, fuel, bus), unit
+        push!(rows, NamedTuple(Symbol(c) => row[c] for c in names(g)); promote=true)
+    end
+    return rows
+end
+
 """
     build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years,
-                    bus_shares=nothing, genx_case=nothing, growth=nothing)
+                    bus_shares=nothing, genx_case=nothing, growth=nothing, thermal="units")
 
 Write a run's config/neighbors/ for ACORN's `"neighbors": "nodes"` option, which represents ISO-NE, PJM and IESO by
 load and generators on their external buses: the regions' generators, each region's load shares over its buses, and
@@ -313,7 +363,9 @@ Writes to <run_dir>/config/neighbors/:
   directory, and a solution with hydrogen in a neighbor zone and no case is an error. Gas units take their price from
   column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and coal units from
   coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin is 0, the 10-,
-  30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it.
+  30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it. With `thermal = "fuel"`, each region's units
+  of one FuelType at a bus are merged into one (`merge_thermal`), for an approximate merit order with fewer units;
+  `"units"`, the default, keeps one unit per technology and bus.
 - renewable_config.csv: onshore and offshore wind, and utility and distributed solar. The kind column is ACORN's wind
   or solar, and the technology column the specific technology (onshore_wind, offshore_wind, utility_pv or
   distributed_pv), for the unit's capacity factors.
@@ -339,7 +391,9 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                          load_dir::AbstractString, years::AbstractVector{<:Integer},
                          bus_shares::Union{Nothing,AbstractString}=nothing,
                          genx_case::Union{Nothing,AbstractString}=nothing,
-                         growth::Union{Nothing,AbstractDataFrame}=nothing)
+                         growth::Union{Nothing,AbstractDataFrame}=nothing, thermal::AbstractString="units")
+    thermal in ("units", "fuel") || throw(ArgumentError("thermal is \"units\" or \"fuel\", not $(repr(thermal))"))
+    by_fuel = thermal == "fuel"
     portfolio = neighbor_portfolio(table; case_id, iteration, mga)
     hydrogen = [(p.region, p.technology) for p in eachrow(portfolio)
                 if something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2] == "Hydrogen"]
@@ -368,7 +422,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
     mkpath(out)
     write_table(joinpath(out, "loads.csv"), shares)
     write_table(joinpath(out, "monthly_factors.csv"), factors)
-    thermal, renewable, hydro, storage = DataFrame(), DataFrame(), DataFrame(), DataFrame()
+    units, renewable, hydro, storage = DataFrame(), DataFrame(), DataFrame(), DataFrame()
     skipped = Pair{String,Int}[]
     for p in eachrow(portfolio)
         region, tech, mw, mwh = p.region, p.technology, p.mw, p.mwh
@@ -383,7 +437,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                 fuel == "Hydrogen" && ((rate, cost) = h2[(region, tech)])
                 column = column == "gas" ? NEIGHBOR_GAS_COLUMN[region] : column
                 P = mw * f
-                push!(thermal, (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat,
+                push!(units, (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat,
                                 Longitude=lon, Pmax=P, Pmin=0.0, maxRampAgc=P / 10, maxRamp10=P, maxRamp30=P,
                                 maxRamp60=P, HeatRateLM_1=rate, HeatRateLM_0=0.0, HeatRateLM_R2=0.0, HeatRateQM_2=0.0,
                                 HeatRateQM_1=0.0, HeatRateQM_0=0.0, HeatRateQM_R2=0.0, useQM=0, fid=-1, bus_id=b,
@@ -409,13 +463,16 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
             end
         end
     end
-    for (df, file) in ((thermal, "thermal_config.csv"), (renewable, "renewable_config.csv"),
+    thermal_units = by_fuel ? merge_thermal(units) : units
+    for (df, file) in ((thermal_units, "thermal_config.csv"), (renewable, "renewable_config.csv"),
                        (hydro, "hydro_config.csv"), (storage, "storage_config.csv"))
         write_rows(joinpath(out, file), df)
     end
+    by_fuel && println("merged $(nrow(units)) neighbor thermal units into $(nrow(thermal_units)), one per region, " *
+                       "bus and fuel")
 
     total(df, column) = round(Int, foldl(+, nrow(df) > 0 ? df[!, column] : Float64[]; init=0.0))
-    summary = DataFrame(run=last(splitpath(abspath(run_dir))), thermal_mw=total(thermal, "Pmax"),
+    summary = DataFrame(run=last(splitpath(abspath(run_dir))), thermal_mw=total(thermal_units, "Pmax"),
                         renewable_mw=total(renewable, "Pmax"), hydro_mw=total(hydro, "Pmax"),
                         storage_mw=total(storage, "EndCap"),
                         skipped=join(["$label $mw MW" for (label, mw) in skipped], ", "))

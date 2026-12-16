@@ -343,6 +343,56 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                                    ev=0.0)), ArgumentError, "ISONE's monthly factors from EFS are not all positive")
     end
 
+    @testset "thermal units merged by fuel" begin
+        fx8 = neighbor_fixture(scratch(); runs=["units", "default", "fuel"])
+        # ISO-NE gains a combustion turbine and a steam unit beside its combined cycle, and a biomass unit
+        extra = [("NENG_Rest_natural_gas_fired_combustion_turbine_1", 1, 500.0, 0.0),
+                 ("NENG_Rest_natural_gas_steam_turbine_1", 1, 100.0, 0.0), ("NENG_Rest_biomass_1", 1, 50.0, 0.0)]
+        table = joinpath(dirname(fx8.table), "genx_extra.csv")
+        CSV.write(table, vcat(CSV.read(fx8.table, DataFrame),
+                              DataFrame(Resource=first.(extra), Zone=Float64.(getindex.(extra, 2)),
+                                        EndCap=getindex.(extra, 3), EndEnergyCap=last.(extra),
+                                        var"case id"="results", Iter=0, MGA="Results")))
+        units_run, default_run, fuel_run = fx8.runs
+        build(run; kw...) = redirect_stdout(() -> build_neighbors(table, run; load_dir=fx8.load_dir,
+                                                                    years=[2001], kw...), devnull)
+        build(units_run; thermal="units")
+        build(default_run)
+        s = build(fuel_run; thermal="fuel")
+        file(run) = read(joinpath(run, "config", "neighbors", "thermal_config.csv"), String)
+        @test file(units_run) == file(default_run)                     # "units" is the default
+        for f in ("loads.csv", "renewable_config.csv", "hydro_config.csv", "storage_config.csv",
+                  "monthly_factors.csv")
+            @test read(joinpath(units_run, "config", "neighbors", f)) ==
+                  read(joinpath(fuel_run, "config", "neighbors", f))
+        end
+        units, fuel = nb_read(units_run, "thermal_config.csv"), nb_read(fuel_run, "thermal_config.csv")
+        @test names(fuel) == NB_COLUMNS["thermal_config.csv"]
+        groups = unique(zip(units.region, units.bus_id, units.FuelType))
+        @test nrow(units) == 3 * 4 + 2 + 2 + 2 && nrow(fuel) == length(groups) == 3 * 2 + 2 + 2 + 2
+        for (r, b, f) in groups                                        # capacity by region, bus and fuel kept
+            u = units[(units.region .== r) .& (units.bus_id .== b) .& (units.FuelType .== f), :]
+            m = only(eachrow(fuel[(fuel.region .== r) .& (fuel.bus_id .== b) .& (fuel.FuelType .== f), :]))
+            @test m.Pmax ≈ sum(u.Pmax) && m.maxRamp10 ≈ sum(u.maxRamp10) && m.maxRampAgc ≈ sum(u.maxRampAgc)
+            @test m.heat_rate ≈ sum(u.Pmax .* u.heat_rate) / sum(u.Pmax) && m.HeatRateLM_1 ≈ m.heat_rate
+        end
+        @test s.thermal_mw[1] == round(Int, sum(units.Pmax))
+        gas = nb_row(fuel, "ISONE_gas_35")
+        # 1,000 MW of combined cycle at 6.4 MMBtu/MWh and 600 MW of turbines and steam at 10.5, at 0.6 of each
+        @test gas.Pmax ≈ 960 && gas.heat_rate ≈ (1000 * 6.4 + 600 * 10.5) / 1600
+        @test (gas.UnitType, gas.FuelType, gas.fuel_price_column, gas.COST_1) ==
+              ("Combined Cycle", "Natural Gas", "NG_K", 0.0)
+        @test nb_row(fuel, "ISONE_biomass_21").COST_1 == 35.0
+        nuclear = nb_row(fuel, "IESO_nuclear_103")
+        @test (nuclear.UnitType, nuclear.COST_1, nuclear.Pmax) == ("Nuclear", 9.0, 250.0)
+        @test ismissing(nuclear.fuel_price_column)
+        @test nb_row(fuel, "PJM_East_coal_124").fuel_price_column == "coal_NY"
+        @test fuel.Name == [G.fuel_unit_name(r.region, r.FuelType, r.bus_id) for r in eachrow(fuel)]
+        @test issorted(collect(zip([findfirst(==(r), first.(G.NEIGHBOR_BUSES)) for r in fuel.region], fuel.bus_id,
+                                   fuel.FuelType)))
+        @test throws(() -> build(fuel_run; thermal="plants"), ArgumentError, "thermal is \"units\" or \"fuel\"")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
@@ -381,5 +431,11 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test f.factor[f.region .== "ISONE"] != f.factor[f.region .== "PJM_East"]
         @test throws(() -> G.run_command(vcat(args, ["--growth", "efs", "--efs-dir", efs, "--efs-year", "2030"]);
                                          testing=true), ArgumentError, "has no year 2030")
+
+        # --thermal fuel: one unit per region, bus and fuel
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--thermal", "fuel"]); testing=true), devnull) == 0
+        th = nb_read(run3, "thermal_config.csv")
+        @test th.Name == ["ISONE_gas_21", "ISONE_gas_29", "ISONE_gas_35", "IESO_nuclear_102", "IESO_nuclear_103"]
+        @test sum(th.Pmax) ≈ 1400
     end
 end

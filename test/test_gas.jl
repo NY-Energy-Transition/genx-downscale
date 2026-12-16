@@ -73,7 +73,10 @@ pool_row(report, pool) = report[findfirst(==(pool), report.pool), :]
     @testset "the default fleet reads and maps to ACORN's columns" begin
         f = G.read_fleet()
         @test nrow(f) == 227 && allunique(f.Name)
-        @test "zone" in names(f) && "bus_id" in names(f) && all(==(0), f.HeatRateLM_0)
+        @test "zone" in names(f) && "bus_id" in names(f)
+        # the fitted no-load terms are kept, negative ones included
+        @test f.HeatRateLM_0 == G.read_table(joinpath(G.DATA, "existing_thermal_fleet.csv")).HeatRateLM_0
+        @test (count(<(0), f.HeatRateLM_0), count(>(0), f.HeatRateLM_0)) == (38, 83)
     end
 
     @testset "names compared as Python's difflib compares them" begin

@@ -223,6 +223,9 @@ function cli_settings(; testing::Bool=false)
             arg_type = Int
             default = -5
             help = "GenX local time minus UTC, hours"
+        "--genx-first-day"
+            default = "2012-01-01"
+            help = "date of GenX's first hour (its hours run 8,760 hours from it, 29 February included in a leap year)"
         "--tie-map"
             help = "tie map CSV: each Source's GenX lines and share, or its fixed limits (default " *
                    "src/data/genx_tie_map.csv)"
@@ -299,7 +302,8 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
     elseif cmd == "ties"
         build_ties(a["genx"], a["run"], a["timeseries"], a["year"], a["out-dir"]; label=a["label"],
                    norm_peak=a["norm-peak"], offset=a["genx-utc-offset"], tie_map_path=a["tie-map"],
-                   window=a["window-days"], fixed=Dict(key_value(x, v -> parse(Float64, v)) for x in a["fixed-cap"]))
+                   window=a["window-days"], fixed=Dict(key_value(x, v -> parse(Float64, v)) for x in a["fixed-cap"]),
+                   genx_first_day=Date(a["genx-first-day"]))
     elseif cmd == "goldbook"
         write_goldbook(a["text"], a["out"])
     elseif cmd == "neighbors"

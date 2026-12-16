@@ -57,6 +57,8 @@ end
         @test all(==(500), gx.flows[!, "NENG_Rest_to_NY_Z_F"])
         @test all(==(-200), gx.flows[!, "NY_Z_A_to_PJM_Rest"])                            # NY origin: export
         @test dayofyear.(gx.dates) .- 1 == REP_DOY
+        @test gx.dates == Date(2012, 1, 1) .+ Day.(REP_DOY)                              # GenX's year, a leap year
+        @test G.genx_days(make_genx(); first_day=Date(2001, 1, 1)).dates == Date(2001, 1, 1) .+ Day.(REP_DOY)
     end
 
     @testset "an orientation mismatch is caught" begin
@@ -141,6 +143,11 @@ end
         # with only two GenX days (10 Jan, 19 Jul), a day in early January must use the January one
         @test dm.genx_rep[6] == 1 && dm.genx_rep[201] == 2
         @test count(<=(45), dm.days_apart) > 0
+        # GenX's day 200 is 19 July 2012, the same month and day as local day 200 (19 July 2019); on a 365-day year
+        # it would be 20 July
+        @test gx.dates[2] == Date(2012, 7, 19) && dm.genx_date[200] == "07-19" && dm.days_apart[200] == 0
+        gx2001 = G.genx_days(make_genx(); first_day=Date(2001, 1, 1))
+        @test G.match_days(load, gx.peak, gx2001; window=45).days_apart[200] == 1
     end
 
     @testset "the default tie map covers the test run" begin

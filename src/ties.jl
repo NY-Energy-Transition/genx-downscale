@@ -3,6 +3,9 @@
 
 """GenX zones z2 to z9 (the eight NY zones) in the least-cost run's Network.csv."""
 const NY_GENX_ZONES = 2:9
+# GenX's hours are the 8,760 hours of 2012 from 1 January (EST), so they include 29 February and end on 30 December.
+# The Python package dated them on a 365-day year (as a first day of 1 January 2001 does), a day late from 29 February.
+const GENX_FIRST_DAY = Date(2012, 1, 1)
 const SEASON = Dict(12 => "DJF", 1 => "DJF", 2 => "DJF", 3 => "MAM", 4 => "MAM", 5 => "MAM", 6 => "JJA", 7 => "JJA",
                     8 => "JJA", 9 => "SON", 10 => "SON", 11 => "SON")
 default_tie_map() = joinpath(DATA, "genx_tie_map.csv")
@@ -11,13 +14,13 @@ default_tie_map() = joinpath(DATA, "genx_tie_map.csv")
 is_timestep(x) = !ismissing(x) && occursin(r"^t\d+$", string(x))
 
 """
-    genx_days(genx_dir)
+    genx_days(genx_dir; first_day=GENX_FIRST_DAY)
 
 GenX representative days: NY net load (rep x 24), the flow into NY on each external line (a DataFrame of time step x
-line, MW into NY), the calendar date each representative day copies, NY's annual peak and the external lines. Returns
-a NamedTuple (load, flows, dates, peak, lines).
+line, MW into NY), the calendar date each representative day copies (counted from `first_day`, the date of GenX's first
+hour), NY's annual peak and the external lines. Returns a NamedTuple (load, flows, dates, peak, lines).
 """
-function genx_days(genx_dir::AbstractString)
+function genx_days(genx_dir::AbstractString; first_day::Date=GENX_FIRST_DAY)
     net = read_table(joinpath(genx_dir, "system", "Network.csv"))
     nz = count(c -> length(c) > 1 && c[1] == 'z' && all(isdigit, c[2:end]), names(net))
     A = Matrix{Int}(net[:, ["z$z" for z in 1:nz]])
@@ -58,7 +61,7 @@ function genx_days(genx_dir::AbstractString)
         err = [maximum(abs.(days[i, :] .- demand[(24 * (r - 1) + 1):(24 * r)])) for i in 1:size(days, 1)]
         minimum(err) > 1.0 && throw(ArgumentError("GenX representative day $r matches no calendar day of " *
                                                    "Demand_data (off by $(pyformat("%.1f", minimum(err))) MW)"))
-        push!(dates, Date(2001, 1, 1) + Day(argmin(err) - 1))     # a 365-day year; only month and day used
+        push!(dates, first_day + Day(argmin(err) - 1))
     end
     return (load=permutedims(reshape(demand, 24, nrep)), flows=flows, dates=dates, peak=maximum(year_load),
             lines=names_[external])
@@ -68,13 +71,13 @@ end
     match_days(local_load, norm_peak, gx; window=45)
 
 For each local day of an ACORN year, the nearest GenX representative day within +-window calendar days. The window
-widens by 15 days at a time if no GenX day falls inside it. Distance is the RMS difference of the normalized 24-hour
-profiles.
+widens by 15 days at a time if no GenX day falls inside it; days apart are counted by month and day, with 29 February
+as 28 February. Distance is the RMS difference of the normalized 24-hour profiles.
 """
 function match_days(local_load::AbstractVector, norm_peak::Real, gx; window::Integer=45)
     days = permutedims(reshape(local_load, 24, :)) ./ norm_peak
     gdays = gx.load ./ gx.peak
-    gdoy = dayofyear.(gx.dates) .- 1
+    gdoy = [dayofyear(Date(2019, month(d), min(day(d), daysinmonth(2019, month(d))))) - 1 for d in gx.dates]
     rows = DataFrame(local_date=String[], season=String[], genx_rep=Int[], genx_date=String[], days_apart=Int[],
                      rms_distance=Float64[], peak_norm=Float64[], genx_peak_norm=Float64[])
     for i in 1:size(days, 1)
@@ -189,7 +192,8 @@ evenings, so the two differ little: 47,316 MW gross against 46,976 MW net for th
 
 Time zones. GenX hours are local standard time (its NY demand bottoms out at hour 4); ACORN's are UTC. ACORN's load is
 shifted by `offset` (GenX local time minus UTC, default -5) before matching, and the caps shifted back. The hour of
-minimum mean load in both, after the shift, is printed as a check.
+minimum mean load in both, after the shift, is printed as a check. GenX's days are dated from `genx_first_day`
+(default 1 January 2012, GenX's weather year), so from March they are a day earlier than on a 365-day year.
 
 Writes to `out_dir`, for year label Y (`label`, default the year):
   tie_limits_Y.csv         datetime (ACORN's 2019 calendar, UTC), then <Source>_import and <Source>_export in MW;
@@ -199,9 +203,9 @@ Returns (caps, day_map, summary).
 """
 function build_ties(genx_dir::AbstractString, run_dir::AbstractString, ts_dir::AbstractString, year::Integer,
                     out_dir::AbstractString; label=nothing, norm_peak=nothing, offset::Integer=-5,
-                    tie_map_path=nothing, window::Integer=45, fixed=nothing)
+                    tie_map_path=nothing, window::Integer=45, fixed=nothing, genx_first_day::Date=GENX_FIRST_DAY)
     label = something(label, year)
-    gx = genx_days(genx_dir)
+    gx = genx_days(genx_dir; first_day=genx_first_day)
     utc = net_load(run_dir, ts_dir, year)
     local_load = circshift(utc, offset)           # local[j] = utc[j - offset]; the year wraps at the ends
     if norm_peak === nothing

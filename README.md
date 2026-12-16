@@ -299,7 +299,8 @@ test/parity/genx_lc.sh <ACORN.jl checkout> <genx_lc simulation.json> <GenX case 
 Both checks build with `--offshore-sites none`, because the Python version had no lease sites and spread offshore wind
 over each pool's buses like the other wind. They run `ties` with `--tie-map test/parity/genx_tie_map_python.csv`, the
 Python version's tie map, which caps HTP and Linden VFT at 0 and splits the PJM_Rest lines over three PJM Sources,
-Ramapo's included.
+Ramapo's included, and with `--genx-first-day 2001-01-01`, since the Python version dated GenX's days on a 365-day
+year; GenX's year is 2012, the default.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

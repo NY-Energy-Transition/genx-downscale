@@ -32,8 +32,9 @@ for c in baseline resstock comstock; do
 done
 gx series --run "$OUT" --reference "$ACORN/runs/test_run" --timeseries "$ACORN/time_series/historical" \
     --year "$YEAR" --out-dir "$OUT/time_series"
-# --tie-map: the Python package's tie map (no fixed limits; the PJM_Rest lines split over three Sources)
+# --tie-map: the Python package's tie map (no fixed limits; the PJM_Rest lines split over three Sources);
+# --genx-first-day: the Python package dated GenX's days on a 365-day year
 gx ties --genx "$GENX" --run "$OUT" --timeseries "$OUT/time_series" --year "$YEAR" --norm-peak 31500 \
-    --tie-map "$REPO/test/parity/genx_tie_map_python.csv" --out-dir "$OUT/time_series"
+    --tie-map "$REPO/test/parity/genx_tie_map_python.csv" --genx-first-day 2001-01-01 --out-dir "$OUT/time_series"
 cp "$SIMULATION" "$OUT/simulation.json"
 ${JULIA:-julia} --startup-file=no --project="$REPO" "$REPO/test/parity/compare.jl" "$PYTHON_RUN" "$OUT"

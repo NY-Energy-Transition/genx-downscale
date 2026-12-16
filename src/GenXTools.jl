@@ -7,7 +7,8 @@ transmission builds added to a run's interface and interconnect limits (`add_tra
 series (`borrow_series`), hourly limits on the interconnect Sources (`build_ties`), and the generators, bus load
 shares and monthly load factors of ISO-NE, PJM and IESO for ACORN's `"neighbors": "nodes"` option (`build_neighbors`).
 Apart from `build_neighbors` and `add_transmission`, it is the Julia version of the Python package genx_tools; on the
-cases checked (README, "Parity with the Python version") it writes the same files.
+cases checked (README, "Parity with the Python version") it writes the same files, apart from the departures listed
+there.
 """
 module GenXTools
 

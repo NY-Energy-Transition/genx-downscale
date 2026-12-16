@@ -3,7 +3,8 @@
 Tools, in the Julia package GenXTools, that turn a GenX capacity-expansion solution for New York into the inputs of an
 [ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run. Until 2026-12-13 they were the Python
 package `genx_downscale` (renamed `genx_tools` that day), in a repository named genx-downscale. Commit 92ee7df has the
-last Python version; on the cases in Parity with the Python version, the Julia version writes the same files.
+last Python version; on the cases in Parity with the Python version, the Julia version writes the same files, apart
+from the departures listed there.
 
 ## Purpose
 
@@ -319,6 +320,11 @@ over each pool's buses like the other wind. They run `ties` with `--tie-map test
 Python version's tie map, which caps HTP and Linden VFT at 0 and splits the PJM_Rest lines over three PJM Sources,
 Ramapo's included, and with `--genx-first-day 2001-01-01`, since the Python version dated GenX's days on a 365-day
 year; GenX's year is 2012, the default.
+
+`thermal_config.csv` departs from the Python version on purpose: it keeps the fleet's fitted no-load terms
+(`HeatRateLM_0`), which the Python version set to 0. The parity manifest and the copies in `test/parity/python/` hold
+the Julia version's six `thermal_config.csv` files, which differ from the Python version's in that column only, and
+`genx_lc.sh` reports `config/gen/thermal_config.csv` as different.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

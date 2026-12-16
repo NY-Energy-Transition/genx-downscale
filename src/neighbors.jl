@@ -417,13 +417,15 @@ Writes to <run_dir>/config/neighbors/:
   branches in service between it and New York's buses, plus the Pmax of the links in hvdc_config.csv that end at it;
   its share is its tie rating over the sum of its region's, or the share `bus_shares` gives it. Buses whose share is 0
   are left out.
-- thermal_config.csv: the columns of config/gen/thermal_config.csv plus region and fuel_price_column. Heat rates and
-  costs of all but hydrogen and nuclear units are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity
-  table gives neither. Hydrogen and nuclear units take their heat rate from the GenX case's resources/Thermal.csv. A
-  hydrogen unit's COST_1 is that heat rate times the case's hydrogen price (`hydrogen_costs`), and a nuclear unit's is
-  GenX's fuel price times heat rate plus variable O&M (`nuclear_costs`). The case is `genx_case`, or `table` when it is
-  a case directory; a solution with either in a neighbor zone and no case is an error. Gas units take their price from
-  column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and coal units from
+- thermal_config.csv: the columns of config/gen/thermal_config.csv plus region, fuel_price_column, floor_practice and
+  floor_engineering. Heat rates and costs of all but hydrogen and nuclear units are defaults by technology
+  (`NEIGHBOR_THERMAL`), since GenX's capacity table gives neither. Hydrogen and nuclear units take their heat rate from
+  the GenX case's resources/Thermal.csv. A hydrogen unit's COST_1 is that heat rate times the case's hydrogen price
+  (`hydrogen_costs`), and a nuclear unit's is GenX's fuel price times heat rate plus variable O&M (`nuclear_costs`). The
+  case is `genx_case`, or `table` when it is a case directory; a solution with either in a neighbor zone and no case is
+  an error. A nuclear unit's floor_practice and floor_engineering are its region's output floors, as fractions of
+  available capacity (`nuclear_floors`); other units' are empty. Gas units take their price from column NG_K of ACORN's
+  fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and coal units from
   coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin is 0, the 10-,
   30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it. With `thermal = "type"`, each region's units
   of one FuelType and UnitType at a bus are merged into one (`merge_thermal`), for an approximate merit order with
@@ -474,6 +476,11 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
         isempty(hydrogen) || (h2 = hydrogen_costs(case, hydrogen))
         isempty(nuclear) || (nu = nuclear_costs(case, nuclear))
     end
+    nuclear_mw = Dict{String,Float64}()
+    for p in eachrow(portfolio)
+        fuel_of(p) == "Uranium" && (nuclear_mw[p.region] = get(nuclear_mw, p.region, 0.0) + p.mw)
+    end
+    nuclear_floor = Dict(r => nuclear_floors(r, mw) for (r, mw) in nuclear_mw)
     grid = joinpath(run_dir, "config", "grid")
     shares = neighbor_shares(grid)
     bus_shares === nothing || (shares = with_bus_shares(shares, bus_shares))
@@ -512,7 +519,9 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                                 maxRamp60=P, HeatRateLM_1=rate, HeatRateLM_0=0.0, HeatRateLM_R2=0.0, HeatRateQM_2=0.0,
                                 HeatRateQM_1=0.0, HeatRateQM_0=0.0, HeatRateQM_R2=0.0, useQM=0, fid=-1, bus_id=b,
                                 HubDist=0.0, starttime="10m", heat_rate=rate, COST_1=cost, region=region,
-                                fuel_price_column=something(column, ""));
+                                fuel_price_column=something(column, ""),
+                                floor_practice=fuel == "Uranium" ? nuclear_floor[region].practice : missing,
+                                floor_engineering=fuel == "Uranium" ? nuclear_floor[region].engineering : missing);
                       promote=true)
             elseif r !== nothing
                 push!(renewable, (Name=name, bus_id=b, zone=zone, latitude=lat, longitude=lon, Pmax=mw * f,

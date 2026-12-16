@@ -40,7 +40,9 @@ Writes to <out>/config/gen/:
   pumped_config.csv, storage_config.csv, wind_config.csv, solar_upv_config.csv, solar_dpv_config.csv and
   hydro_config.csv, in ACORN's columns. nuclear_config.csv's COST_1 is each unit's marginal cost in \$/MWh, from
   the GenX case's nuclear resources (`thermal_costs`): fuel price times heat rate plus variable O&M. The case is
-  `genx_case`, or `genx` when it is a case directory, and a solution with nuclear and no case is an error;
+  `genx_case`, or `genx` when it is a case directory, and a solution with nuclear and no case is an error.
+  nuclear_config.csv's floor_practice and floor_engineering are New York's nuclear output floors, as fractions of
+  available capacity, from data/nuclear_output_floors.csv (`nuclear_floors`);
 - sites.csv: one row per unit that needs an hourly series (wind, utility and distributed solar, hydro), with its
   config file, class, GenX resource, pool, zone, bus, latitude and longitude for the weather series, and Pmax. The
   source column says how the unit was placed: cpa (from candidate project areas; cpas and max_km give the number of
@@ -88,6 +90,9 @@ function build_run(genx::AbstractString, run::AbstractString, out::AbstractStrin
     end
 
     nuclear_units, nuclear_report = nuclear(cap, buses; new_bus=nuclear_bus, costs=nuclear_costs)
+    ny_floors = nuclear_floors("NY", np_sum(nuclear_units.Pmax))
+    nuclear_units.floor_practice = fill(ny_floors.practice, nrow(nuclear_units))
+    nuclear_units.floor_engineering = fill(ny_floors.engineering, nrow(nuclear_units))
     hydrogen_units, hydrogen_report = hydrogen(cap, buses, fleet, retired; heat_rate=hydrogen_heat_rate,
                                                fuel_price=hydrogen_fuel_price, seed, within_zone)
     pumped = pumped_hydro(cap, buses)

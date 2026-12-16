@@ -131,6 +131,19 @@ lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
                      "no cost for GenX resource NY_Z_K_nuclear_nuclear_moderate_0")
     end
 
+    @testset "nuclear output floors: a region's rows weighted by capacity" begin
+        @test G.nuclear_floors("NY", 3000.0).practice ≈ 0.6 && G.nuclear_floors("NY", 3000.0).engineering ≈ 0.5
+        @test G.nuclear_floors("PJM_Rest", 0.0).practice ≈ 0.6                     # no nuclear: the row's floors
+        ieso = G.nuclear_floors("IESO", 13203.91)                                  # Bruce at 0.6, the rest at 0.97
+        @test ieso.practice ≈ (6300 * 0.6 + (13203.91 - 6300) * 0.97) / 13203.91 && ieso.engineering ≈ 0.6
+        @test G.nuclear_floors("IESO", 5000.0).practice ≈ 0.6                     # less than Bruce: Bruce's floor
+        @test throws(() -> G.nuclear_floors("HQ", 100.0), ArgumentError, "has no row for HQ")
+        path = joinpath(scratch(), "floors.csv")
+        CSV.write(path, DataFrame(region=["X", "X"], mw=[missing, missing], floor_practice=[0.5, 0.6],
+                                  floor_engineering=[0.4, 0.5]))
+        @test throws(() -> G.nuclear_floors("X", 100.0; path), ArgumentError, "more than one of X's rows has no mw")
+    end
+
     @testset "build needs the GenX case for the nuclear costs" begin
         table = joinpath(scratch(), "mga.csv")
         CSV.write(table, DataFrame(Resource=["NY_Z_B_nuclear_1"], Zone=3, EndCap=500.0, var"case id"="MGA_1", Iter=1,

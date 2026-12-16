@@ -1,0 +1,7 @@
+region,reactors,mw,floor_practice,floor_engineering,source
+NY,light-water,,0.6,0.5,practice: Bruce's load following (IAEA NP-T-3.23 p. 140; IESO 2015 Year-End Data); engineering: EUR minimum for continuous operation (OECD-NEA 2011 p. 17)
+ISONE,light-water,,0.6,0.5,as NY
+PJM_East,light-water,,0.6,0.5,as NY
+PJM_Rest,light-water,,0.6,0.5,as NY
+IESO,Bruce (CANDU),6300,0.6,0.6,mw: IESO Supply Overview; practice: as NY; engineering: CANDU poison-out (CNSC 2003 p. 95; blackout report 2004 p. 123)
+IESO,Darlington and Pickering (CANDU) and new nuclear,,0.97,0.6,practice: OPG 2025 MD&A p. 7; engineering: as Bruce

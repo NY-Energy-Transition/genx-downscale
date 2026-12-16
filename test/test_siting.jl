@@ -118,6 +118,25 @@ lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
         @test 5 in units.bus_id
         @test throws(() -> G.nuclear(cap, make_buses(); fleet=nuclear_fleet(), new_bus=Dict("K" => 1)),
                      ArgumentError, "not in pool")
+        @test !("COST_1" in names(units))
+        # each unit's COST_1 is that of the GenX resources it stands for, weighted by their EndCap
+        cap2 = vcat(cap, capacity_table(("NY_Z_C&E_nuclear_2", "nuclear", 1500.0)))
+        costs = Dict("NY_Z_C&E_nuclear_1" => 11.0, "NY_Z_C&E_nuclear_2" => 13.0,
+                     "NY_Z_C&E_nuclear_nuclear_moderate_0" => 11.5, "NY_Z_K_nuclear_nuclear_moderate_0" => 12.0)
+        units, _ = G.nuclear(cap2, make_buses(); fleet=nuclear_fleet(), costs)
+        @test Dict(zip(units.Name, units.COST_1)) == Dict("Old" => 12.5, "Mid" => 12.5, "New" => 12.5,
+                                                          "NewNuclear_1" => 11.5, "NewNuclear_4" => 12.0)
+        delete!(costs, "NY_Z_K_nuclear_nuclear_moderate_0")
+        @test throws(() -> G.nuclear(cap2, make_buses(); fleet=nuclear_fleet(), costs), ArgumentError,
+                     "no cost for GenX resource NY_Z_K_nuclear_nuclear_moderate_0")
+    end
+
+    @testset "build needs the GenX case for the nuclear costs" begin
+        table = joinpath(scratch(), "mga.csv")
+        CSV.write(table, DataFrame(Resource=["NY_Z_B_nuclear_1"], Zone=3, EndCap=500.0, var"case id"="MGA_1", Iter=1,
+                                   MGA="Max"))
+        @test throws(() -> G.build_run(table, scratch(), scratch(); iteration=1, mga="Max"), ArgumentError,
+                     "the solution has nuclear: give the GenX case (--case, or genx_case)")
     end
 
     @testset "hydrogen is spread by bus load" begin

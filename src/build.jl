@@ -17,7 +17,7 @@ written_rows(pool, group, mw) = DataFrame(pool=collect(String, pool), group=fill
               gas_method="oldest_first", seed=0, fuel_prices=nothing, pre_retire=nothing, split_combined=false,
               hydrogen_heat_rate=HYDROGEN_HEAT_RATE, hydrogen_fuel_price=HYDROGEN_FUEL_PRICE, nuclear_bus=nothing,
               within_zone="load", transmission=nothing, network=nothing,
-              interface_limits=default_interface_limits(), offshore_sites=default_offshore_sites())
+              interface_limits=default_interface_limits(), offshore_sites=default_offshore_sites(), genx_case=nothing)
 
 Write an ACORN run's config/gen/ from one GenX solution: every generator and storage file.
 
@@ -38,7 +38,9 @@ case directory, needed when `transmission` is a file rather than a case director
 Writes to <out>/config/gen/:
 - thermal_config.csv (with `build_gas`'s _matching.csv and _retired.csv), nuclear_config.csv, hydrogen_config.csv,
   pumped_config.csv, storage_config.csv, wind_config.csv, solar_upv_config.csv, solar_dpv_config.csv and
-  hydro_config.csv, in ACORN's columns;
+  hydro_config.csv, in ACORN's columns. nuclear_config.csv's COST_1 is each unit's marginal cost in \$/MWh, from
+  the GenX case's nuclear resources (`thermal_costs`): fuel price times heat rate plus variable O&M. The case is
+  `genx_case`, or `genx` when it is a case directory, and a solution with nuclear and no case is an error;
 - sites.csv: one row per unit that needs an hourly series (wind, utility and distributed solar, hydro), with its
   config file, class, GenX resource, pool, zone, bus, latitude and longitude for the weather series, and Pmax. The
   source column says how the unit was placed: cpa (from candidate project areas; cpas and max_km give the number of
@@ -60,14 +62,20 @@ function build_run(genx::AbstractString, run::AbstractString, out::AbstractStrin
                    hydrogen_heat_rate=HYDROGEN_HEAT_RATE, hydrogen_fuel_price::Real=HYDROGEN_FUEL_PRICE,
                    nuclear_bus=nothing, within_zone::AbstractString="load", transmission=nothing, network=nothing,
                    interface_limits::AbstractString=default_interface_limits(),
-                   offshore_sites=default_offshore_sites())
+                   offshore_sites=default_offshore_sites(), genx_case=nothing)
+    cap = read_capacity(genx; case_id, iteration, mga)
+    nuclear_resources = cap.resource[cap.cls .== "nuclear"]
+    case = something(genx_case, isdir(genx) ? genx : nothing, Some(nothing))
+    isempty(nuclear_resources) || case !== nothing ||
+        throw(ArgumentError("the solution has nuclear: give the GenX case (--case, or genx_case) for its costs"))
+    nuclear_costs = isempty(nuclear_resources) ? Dict{String, Float64}() :
+                    Dict(r => c for (r, (_, c)) in thermal_costs(case, nuclear_resources))
     gen = joinpath(out, "config", "gen")
     mkpath(gen)
     realpath(out) == realpath(run) || copy_reference(run, out)
     transmission === nothing ||
         add_transmission(transmission, run, out; network, case_id, iteration, mga, interface_limits)
     ref = joinpath(run, "config", "gen")
-    cap = read_capacity(genx; case_id, iteration, mga)
     buses = read_buses(run)
 
     kept, _, retired = build_gas(genx, joinpath(gen, "thermal_config.csv"); scale=gas_scale, method=gas_method, seed,
@@ -79,7 +87,7 @@ function build_run(genx::AbstractString, run::AbstractString, out::AbstractStrin
         fleet = fleet[.!in(gone).(fleet.PTID), :]
     end
 
-    nuclear_units, nuclear_report = nuclear(cap, buses; new_bus=nuclear_bus)
+    nuclear_units, nuclear_report = nuclear(cap, buses; new_bus=nuclear_bus, costs=nuclear_costs)
     hydrogen_units, hydrogen_report = hydrogen(cap, buses, fleet, retired; heat_rate=hydrogen_heat_rate,
                                                fuel_price=hydrogen_fuel_price, seed, within_zone)
     pumped = pumped_hydro(cap, buses)

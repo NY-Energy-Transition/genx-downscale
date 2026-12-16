@@ -256,6 +256,10 @@ technology and bus. With `type`, it has one unit per region, bus, fuel and unit 
 (`merge_thermal`): capacity and ramps are summed and heat rates and costs averaged weighted by capacity, so a bus's gas
 combined cycles become one unit and its gas combustion turbines another. Gas steam units join the combustion turbines.
 
+`--storage` sets the neighbors' storage units. With `units`, the default, `storage_config.csv` has one unit per GenX
+technology and bus. With `bus`, it has one unit per bus, named like `PJM_Rest_storage_134` (`merge_storage`), with the
+bus's summed power and energy.
+
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
 (`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. A solution with hydrogen in a neighbor zone

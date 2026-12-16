@@ -342,6 +342,33 @@ function merge_thermal(thermal::AbstractDataFrame)
     return rows
 end
 
+"""The name of the unit that `merge_storage` writes for a region's storage at bus `bus`, such as ISONE_storage_21."""
+storage_unit_name(region, bus) = "$(region)_storage_$(bus)"
+
+"""
+    merge_storage(storage)
+
+One storage unit for each bus of the neighbors' storage table `storage` (as `build_neighbors` builds it), named by
+`storage_unit_name`, such as PJM_Rest_storage_134, with the bus's summed power (EndCap) and energy (EndEnergyCap): its
+batteries and pumped storage become one unit. The table has no other parameters to merge, since ACORN builds every
+neighbor storage unit with New York's efficiency and costs; the other columns are the bus's. The rows are sorted by
+region (in the order of `NEIGHBOR_BUSES`) and bus.
+"""
+function merge_storage(storage::AbstractDataFrame)
+    nrow(storage) == 0 && return storage
+    order = Dict(r => i for (i, r) in enumerate(first.(NEIGHBOR_BUSES)))
+    keys_ = sort(unique(collect(zip(storage.region, Int.(storage.bus_id)))); by=k -> (order[k[1]], k[2]))
+    rows = DataFrame()
+    for (region, bus) in keys_
+        g = storage[(storage.region .== region) .& (storage.bus_id .== bus), :]
+        row = Dict{String,Any}(c => c in ("EndCap", "EndEnergyCap") ? foldl(+, Float64.(g[!, c])) : g[1, c]
+                               for c in names(g))
+        row["Name"] = storage_unit_name(region, bus)
+        push!(rows, NamedTuple(Symbol(c) => row[c] for c in names(g)); promote=true)
+    end
+    return rows
+end
+
 """
     build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years,
                     bus_shares=nothing, genx_case=nothing, growth=nothing, thermal="units")
@@ -382,7 +409,9 @@ Writes to <run_dir>/config/neighbors/:
   distributed_pv), for the unit's capacity factors.
 - hydro_config.csv: conventional and small hydro, with is_small.
 - storage_config.csv: batteries and pumped storage. EndEnergyCap is GenX's; where GenX's is 0, it is 8 hours of
-  EndCap for pumped storage and 4 hours for batteries.
+  EndCap for pumped storage and 4 hours for batteries. With `storage = "bus"`, each bus's storage units are merged
+  into one, with their summed power and energy (`merge_storage`); `"units"`, the default, keeps one unit per
+  technology and bus.
 - monthly_factors.csv: month and factor (`monthly_factors`). The factor is New York's mean load in that month as the
   run scales it, over its mean baseline load in the same month, both over the hours of `years`. The scaled load is
   the baseline, ResStock and ComStock series in `load_dir` weighted by load_scaling's base, res and com; EV load is
@@ -402,9 +431,11 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                          load_dir::AbstractString, years::AbstractVector{<:Integer},
                          bus_shares::Union{Nothing,AbstractString}=nothing,
                          genx_case::Union{Nothing,AbstractString}=nothing,
-                         growth::Union{Nothing,AbstractDataFrame}=nothing, thermal::AbstractString="units")
+                         growth::Union{Nothing,AbstractDataFrame}=nothing, thermal::AbstractString="units",
+                         storage::AbstractString="units")
     thermal in ("units", "type") || throw(ArgumentError("thermal is \"units\" or \"type\", not $(repr(thermal))"))
-    by_type = thermal == "type"
+    storage in ("units", "bus") || throw(ArgumentError("storage is \"units\" or \"bus\", not $(repr(storage))"))
+    by_type, storage_by_bus = thermal == "type", storage == "bus"
     portfolio = neighbor_portfolio(table; case_id, iteration, mga)
     hydrogen = [(p.region, p.technology) for p in eachrow(portfolio)
                 if something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2] == "Hydrogen"]
@@ -433,7 +464,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
     mkpath(out)
     write_table(joinpath(out, "loads.csv"), shares)
     write_table(joinpath(out, "monthly_factors.csv"), factors)
-    units, renewable, hydro, storage = DataFrame(), DataFrame(), DataFrame(), DataFrame()
+    units, renewable, hydro, stores = DataFrame(), DataFrame(), DataFrame(), DataFrame()
     skipped = Pair{String,Int}[]
     for p in eachrow(portfolio)
         region, tech, mw, mwh = p.region, p.technology, p.mw, p.mwh
@@ -464,7 +495,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                               Pmax=mw * f, is_small=occursin("small", tech), region=region); promote=true)
             elseif occursin(NEIGHBOR_STORAGE, tech)
                 energy = mwh > 0 ? mwh * f : mw * f * (occursin("pumped", tech) ? 8 : 4)
-                push!(storage, (zone=zone, bus_id=b, EndCap=mw * f, EndEnergyCap=energy, latitude=lat,
+                push!(stores, (zone=zone, bus_id=b, EndCap=mw * f, EndEnergyCap=energy, latitude=lat,
                                 longitude=lon, Name=name, region=region); promote=true)
             else
                 label = "$region $key"
@@ -475,17 +506,19 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
         end
     end
     thermal_units = by_type ? merge_thermal(units) : units
+    storage_units = storage_by_bus ? merge_storage(stores) : stores
     for (df, file) in ((thermal_units, "thermal_config.csv"), (renewable, "renewable_config.csv"),
-                       (hydro, "hydro_config.csv"), (storage, "storage_config.csv"))
+                       (hydro, "hydro_config.csv"), (storage_units, "storage_config.csv"))
         write_rows(joinpath(out, file), df)
     end
     by_type && println("merged $(nrow(units)) neighbor thermal units into $(nrow(thermal_units)), one per region, " *
                        "bus, fuel and unit type")
+    storage_by_bus && println("merged $(nrow(stores)) neighbor storage units into $(nrow(storage_units)), one per bus")
 
     total(df, column) = round(Int, foldl(+, nrow(df) > 0 ? df[!, column] : Float64[]; init=0.0))
     summary = DataFrame(run=last(splitpath(abspath(run_dir))), thermal_mw=total(thermal_units, "Pmax"),
                         renewable_mw=total(renewable, "Pmax"), hydro_mw=total(hydro, "Pmax"),
-                        storage_mw=total(storage, "EndCap"),
+                        storage_mw=total(storage_units, "EndCap"),
                         skipped=join(["$label $mw MW" for (label, mw) in skipped], ", "))
     s = summary[1, :]
     println("wrote $out: $(s.thermal_mw) MW thermal, $(s.renewable_mw) MW wind and solar, $(s.hydro_mw) MW hydro and " *

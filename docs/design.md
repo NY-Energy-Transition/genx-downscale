@@ -293,6 +293,11 @@ GenX left unchanged (StartCap = EndCap).
   least-cost solution, 98 units become 50; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
   turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02 and 29,739 MW at 10.41. `units`, one unit per
   technology and bus, stays the default.
+- Neighbors' storage by bus (decision of 2026-12-16): the neighbors' storage units can be merged into one unit per bus
+  (`storage = "bus"`), with the bus's summed power (EndCap) and energy (EndEnergyCap), so a bus's batteries and pumped
+  storage become one unit whose duration is their energy over their power. ACORN builds every neighbor storage unit
+  with New York's efficiency and costs, so no other parameter is merged. For the least-cost solution, 28 units become
+  11. `units` stays the default.
 
 ## Port to Julia (2026-12-13)
 

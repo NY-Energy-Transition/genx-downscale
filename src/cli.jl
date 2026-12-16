@@ -293,6 +293,11 @@ function cli_settings(; testing::Bool=false)
             range_tester = in(("units", "type"))
             help = "the neighbors' thermal units: units (one per technology and bus) or type (one per fuel and unit " *
                    "type at each bus, with summed capacity and capacity-weighted heat rates and costs)"
+        "--storage"
+            default = "units"
+            range_tester = in(("units", "bus"))
+            help = "the neighbors' storage units: units (one per technology and bus) or bus (one per bus, with " *
+                   "summed power and energy)"
     end
     return s
 end
@@ -333,7 +338,7 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
         end
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
                         load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"],
-                        genx_case=a["case"], growth, thermal=a["thermal"])
+                        genx_case=a["case"], growth, thermal=a["thermal"], storage=a["storage"])
     end
     return 0
 end

@@ -270,6 +270,34 @@ function cli_settings(; testing::Bool=false)
             help = "GenX case directory, for the neighbor hydrogen units' heat rates (resources/Thermal.csv) and " *
                    "fuel price (system/Fuels_data.csv); needed when --genx is an MGA table and the solution has " *
                    "hydrogen in a neighbor zone"
+        "--growth"
+            default = "ny"
+            range_tester = in(("ny", "efs"))
+            help = "the neighbors' monthly load factors: ny (New York's, for every region) or efs (New York's growth " *
+                   "scaled by each region's EFS growth relative to New York's; IESO keeps New York's)"
+        "--efs-dir"
+            help = "EFS profiles by state (efs_<electrification>_<technology>_<state>.csv, as ny-load-model's " *
+                   "download_efs writes them), for --growth efs"
+        "--efs-electrification"
+            default = "High"
+            help = "EFS scenario's electrification, for --growth efs"
+        "--efs-technology"
+            default = "Moderate"
+            help = "EFS scenario's technology advancement, for --growth efs"
+        "--efs-year"
+            arg_type = Int
+            default = 2040
+            help = "EFS model year whose growth from 2018 is taken, for --growth efs"
+        "--thermal"
+            default = "units"
+            range_tester = in(("units", "type"))
+            help = "the neighbors' thermal units: units (one per technology and bus) or type (one per fuel and unit " *
+                   "type at each bus, with summed capacity and capacity-weighted heat rates and costs)"
+        "--storage"
+            default = "units"
+            range_tester = in(("units", "bus"))
+            help = "the neighbors' storage units: units (one per technology and bus) or bus (one per bus, with " *
+                   "summed power and energy)"
     end
     return s
 end
@@ -303,9 +331,14 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
     elseif cmd == "goldbook"
         write_goldbook(a["text"], a["out"])
     elseif cmd == "neighbors"
+        growth = nothing
+        if a["growth"] == "efs"
+            a["efs-dir"] === nothing && throw(ArgumentError("--growth efs needs --efs-dir"))
+            growth = efs_growth(a["efs-dir"], a["efs-electrification"], a["efs-technology"], a["efs-year"])
+        end
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
                         load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"],
-                        genx_case=a["case"])
+                        genx_case=a["case"], growth, thermal=a["thermal"], storage=a["storage"])
     end
     return 0
 end

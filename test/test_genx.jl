@@ -89,4 +89,23 @@ end
         CSV.write(path, t)
         @test throws(() -> G.read_capacity(d), ArgumentError, "disagree with the Zone column")
     end
+
+    @testset "thermal costs: heat rate times the mean fuel price, plus variable O&M" begin
+        d = scratch()
+        mkpath(joinpath(d, "resources"))
+        mkpath(joinpath(d, "system"))
+        CSV.write(joinpath(d, "resources", "Thermal.csv"),
+                  DataFrame(Resource=["NY_Z_B_nuclear_1", "NY_Z_K_nuclear_nuclear_moderate_0", "NY_Z_A_other_1"],
+                            Fuel=["middle_atlantic_uranium", "middle_atlantic_uranium", "no_such_fuel"],
+                            Heat_Rate_MMBTU_per_MWh=[10.45, 10.0, 7.0], Var_OM_Cost_per_MWh=[2.47, 2.86, 1.0]))
+        # Time_Index 0 holds CO2 intensities, not prices
+        CSV.write(joinpath(d, "system", "Fuels_data.csv"),
+                  DataFrame(Time_Index=0:2, middle_atlantic_uranium=[50.0, 0.8, 0.84]))
+        c = G.thermal_costs(d, ["NY_Z_B_nuclear_1", "NY_Z_K_nuclear_nuclear_moderate_0"])
+        @test c["NY_Z_B_nuclear_1"][1] == 10.45 && c["NY_Z_B_nuclear_1"][2] ≈ 10.45 * 0.82 + 2.47
+        @test c["NY_Z_K_nuclear_nuclear_moderate_0"][2] ≈ 10.0 * 0.82 + 2.86
+        @test throws(() -> G.thermal_costs(d, ["NY_Z_C&E_nuclear_1"]), ArgumentError,
+                     "has no resource NY_Z_C&E_nuclear_1")
+        @test throws(() -> G.thermal_costs(d, ["NY_Z_A_other_1"]), ArgumentError, "no price for NY_Z_A_other_1's fuel")
+    end
 end

@@ -87,6 +87,9 @@ function cli_settings(; testing::Bool=false)
             help = "run directory to write"
         "--fuel-prices"
             help = "ACORN's weekly fuel prices, for the gas units' COST_1"
+        "--case"
+            help = "GenX case directory, for the nuclear units' COST_1 (resources/Thermal.csv and " *
+                   "system/Fuels_data.csv); needed when --genx is an MGA table"
         "--gas-scale"
             arg_type = Float64
             default = 1.0
@@ -270,8 +273,8 @@ function cli_settings(; testing::Bool=false)
         "--bus-shares"
             help = "table of region, bus_id and share that replaces the tie-rating shares of the regions it lists"
         "--case"
-            help = "GenX case directory, for the neighbor hydrogen units' heat rates (resources/Thermal.csv) and " *
-                   "fuel price (system/Fuels_data.csv); needed when --genx is an MGA table and the solution has " *
+            help = "GenX case directory, for the nuclear and hydrogen units' heat rates (resources/Thermal.csv) " *
+                   "and costs (with system/Fuels_data.csv); needed when --genx is an MGA table with nuclear or " *
                    "hydrogen in a neighbor zone"
         "--growth"
             default = "ny"
@@ -320,7 +323,7 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
                   nuclear_bus=Dict(key_value(x, v -> parse(Int, v)) for x in a["nuclear-bus"]),
                   within_zone=a["within-zone"], transmission=a["transmission"], network=a["network"],
                   interface_limits=a["interface-limits"],
-                  offshore_sites=a["offshore-sites"] == "none" ? nothing : a["offshore-sites"])
+                  offshore_sites=a["offshore-sites"] == "none" ? nothing : a["offshore-sites"], genx_case=a["case"])
     elseif cmd == "gas"
         build_gas(a["genx"], a["out"]; scale=a["scale"], method=a["method"], seed=a["seed"], fleet_path=a["fleet"],
                   fuel_prices=a["fuel-prices"], pre_retire=a["pre-retire"], split_combined=a["split-combined"],

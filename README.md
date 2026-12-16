@@ -176,6 +176,13 @@ julia --project=. -m GenXTools ties --genx <GenX case dir> --run <ACORN.jl>/runs
     --out-dir <ACORN.jl>/runs/<run>/time_series
 ```
 
+`build` gives each nuclear unit in `nuclear_config.csv` a marginal cost, `COST_1` in $/MWh, from GenX's costs for the
+nuclear resources it stands for: the resource's heat rate in `resources/Thermal.csv` times its fuel's price, averaged
+over the hours of the case's `system/Fuels_data.csv`, plus its variable O&M. In the inputs_p3 base study uranium costs
+0.82 $/MMBtu in every hour and every nuclear resource has a heat rate of 10.45 MMBtu/MWh; with variable O&M of
+2.47 $/MWh for existing nuclear and 2.86 $/MWh for new nuclear, existing nuclear costs about 11.04 $/MWh and new
+nuclear about 11.43 $/MWh. The case is `--case <GenX case dir>`, or `--genx` when that is a case directory.
+
 `build` copies the reference run's `simulation.json` into the new run if it has none. Set three keys in it before
 running:
 - `"sim_years"` to the year given to `series` and `ties` (1983 above), since they write series for that year only;
@@ -263,8 +270,9 @@ bus's summed power and energy.
 
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
-(`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. A solution with hydrogen in a neighbor zone
-therefore needs `--case <GenX case dir>` when `--genx` is an MGA table.
+(`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. The regions' nuclear units are priced as `build`
+prices New York's (see above). A solution with hydrogen or nuclear in a neighbor zone therefore needs
+`--case <GenX case dir>` when `--genx` is an MGA table.
 
 To replace only a run's gas fleet, run `gas` on its own; it writes `thermal_config.csv` and its two reports. Each
 command's `--help` (`build`, `gas`, `series`, `ties`, `neighbors`, `goldbook`) lists its options and names the function
@@ -321,10 +329,13 @@ Python version's tie map, which caps HTP and Linden VFT at 0 and splits the PJM_
 Ramapo's included, and with `--genx-first-day 2001-01-01`, since the Python version dated GenX's days on a 365-day
 year; GenX's year is 2012, the default.
 
-`thermal_config.csv` departs from the Python version on purpose: it keeps the fleet's fitted no-load terms
-(`HeatRateLM_0`), which the Python version set to 0. The parity manifest and the copies in `test/parity/python/` hold
-the Julia version's six `thermal_config.csv` files, which differ from the Python version's in that column only, and
-`genx_lc.sh` reports `config/gen/thermal_config.csv` as different.
+Two files depart from the Python version on purpose. `thermal_config.csv` keeps the fleet's fitted no-load terms
+(`HeatRateLM_0`), which the Python version set to 0, and `nuclear_config.csv` has a `COST_1` column, from the GenX
+case, that the Python version did not write. The parity manifest and the copies in `test/parity/python/` hold the
+Julia version's six `thermal_config.csv` files and two `nuclear_config.csv` files, which differ from the Python
+version's in those columns only, and `genx_lc.sh` reports `config/gen/thermal_config.csv` and
+`config/gen/nuclear_config.csv` as different. The fixture's GenX case has the `resources/Thermal.csv` and
+`system/Fuels_data.csv` that `build` reads for the nuclear costs.
 
 On macOS on Apple silicon, numpy's `sin`, `cos` and `asin` give the C library's results, which the Julia version calls,
 so the recorded outputs hold for that platform; a build on Linux has not been compared. The Julia version's sums by

@@ -20,11 +20,12 @@ const NEIGHBOR_PREFIX = r"^(NENG_Rest|PJM_East|PJM_Rest|IESO)_"
 """
 Thermal technologies: (pattern found in the technology name, (UnitType, FuelType, heat rate in MMBtu/MWh, fuel price
 column, constant marginal cost COST_1 in \$/MWh)), tried in order. The column "gas" stands for the region's gas column
-(`NEIGHBOR_GAS_COLUMN`), and `nothing` for none. Hydrogen units have no heat rate, fuel price column or cost here
-(`nothing`): `build_neighbors` takes each one's heat rate from its GenX resource and sets COST_1 to that heat rate times
-the GenX case's hydrogen price (`hydrogen_costs`; decision of 2026-12-14 in docs/design.md). The other values are not
-GenX's: they are those of neighbors.py, the script `build_neighbors` ports (written on 2026-12-13 for a set of test
-runs), which does not give their source.
+(`NEIGHBOR_GAS_COLUMN`), and `nothing` for none. Hydrogen and nuclear units have no heat rate, fuel price column or cost
+here (`nothing`); `build_neighbors` takes each one's heat rate from its GenX resource. A hydrogen unit's COST_1 is that
+heat rate times the GenX case's hydrogen price (`hydrogen_costs`; decision of 2026-12-14 in docs/design.md), and a
+nuclear unit's is GenX's fuel price times heat rate plus variable O&M, as for New York's (`nuclear_costs`). The other
+values are not GenX's: they are those of neighbors.py, the script `build_neighbors` ports (written on 2026-12-13 for a
+set of test runs), which does not give their source.
 """
 const NEIGHBOR_THERMAL = [
     (r"naturalgas_hframe_cc_95_ccs", ("Combined Cycle CCS", "Natural Gas", 7.5, "gas", 0.0)),
@@ -34,7 +35,7 @@ const NEIGHBOR_THERMAL = [
     (r"natural_gas_fired_combustion_turbine", ("Combustion Turbine", "Natural Gas", 10.5, "gas", 0.0)),
     (r"natural_gas_steam_turbine", ("Steam Turbine", "Natural Gas", 10.5, "gas", 0.0)),
     (r"conventional_steam_coal", ("Steam Turbine", "Coal", 10.2, "coal_NY", 0.0)),
-    (r"^nuclear"i, ("Nuclear", "Uranium", 10.4, nothing, 9.0)),
+    (r"^nuclear"i, ("Nuclear", "Uranium", nothing, nothing, nothing)),
     (r"biomass", ("Steam Turbine", "Biomass", 13.5, nothing, 35.0)),
     (r"hydrogen_.*_ct", ("Combustion Turbine", "Hydrogen", nothing, nothing, nothing)),
     (r"hydrogen_.*_cc", ("Combined Cycle", "Hydrogen", nothing, nothing, nothing)),
@@ -174,6 +175,28 @@ function hydrogen_costs(case_dir::AbstractString, units)
         out[(region, technology)] = (h, h * price)
     end
     return out
+end
+
+"""
+    nuclear_costs(case_dir, units)
+
+The heat rate (MMBtu/MWh) and COST_1 (\$/MWh) of each nuclear unit in `units`, a list of (region, technology) pairs as
+`neighbor_portfolio` names them, from its resource in resources/Thermal.csv of the GenX case in `case_dir`: a Dict from
+each pair to (heat rate, COST_1), as `thermal_costs` computes them for New York's nuclear (fuel price times heat rate
+plus variable O&M). It is an error if a unit has no resource in Thermal.csv.
+"""
+function nuclear_costs(case_dir::AbstractString, units)
+    path = joinpath(case_dir, "resources", "Thermal.csv")
+    thermal = read_table(path)
+    zone = to_int_or_missing.(thermal.Zone)
+    resource = Dict((NEIGHBOR_ZONES[z], replace(string(r), NEIGHBOR_PREFIX => "")) => string(r)
+                    for (r, z) in zip(thermal.Resource, zone) if !ismissing(z) && haskey(NEIGHBOR_ZONES, z))
+    for (region, technology) in units
+        haskey(resource, (region, technology)) ||
+            throw(ArgumentError("$path has no resource for $region's $technology"))
+    end
+    costs = thermal_costs(case_dir, unique(resource[u] for u in units))
+    return Dict(u => costs[resource[u]] for u in units)
 end
 
 """
@@ -395,10 +418,11 @@ Writes to <run_dir>/config/neighbors/:
   its share is its tie rating over the sum of its region's, or the share `bus_shares` gives it. Buses whose share is 0
   are left out.
 - thermal_config.csv: the columns of config/gen/thermal_config.csv plus region and fuel_price_column. Heat rates and
-  costs of all but hydrogen units are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity table gives
-  neither. Hydrogen units take their heat rate from the GenX case's resources/Thermal.csv and a COST_1 of that heat
-  rate times the case's hydrogen price (`hydrogen_costs`); the case is `genx_case`, or `table` when it is a case
-  directory, and a solution with hydrogen in a neighbor zone and no case is an error. Gas units take their price from
+  costs of all but hydrogen and nuclear units are defaults by technology (`NEIGHBOR_THERMAL`), since GenX's capacity
+  table gives neither. Hydrogen and nuclear units take their heat rate from the GenX case's resources/Thermal.csv. A
+  hydrogen unit's COST_1 is that heat rate times the case's hydrogen price (`hydrogen_costs`), and a nuclear unit's is
+  GenX's fuel price times heat rate plus variable O&M (`nuclear_costs`). The case is `genx_case`, or `table` when it is
+  a case directory; a solution with either in a neighbor zone and no case is an error. Gas units take their price from
   column NG_K of ACORN's fuel prices in ISO-NE and from NG_A2E in PJM_East, PJM_Rest and IESO, and coal units from
   coal_NY; nuclear, biomass and hydrogen units have a constant COST_1 and no fuel price column. Pmin is 0, the 10-,
   30- and 60-minute ramps equal Pmax, and maxRampAgc is a tenth of it. With `thermal = "type"`, each region's units
@@ -437,15 +461,18 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
     storage in ("units", "bus") || throw(ArgumentError("storage is \"units\" or \"bus\", not $(repr(storage))"))
     by_type, storage_by_bus = thermal == "type", storage == "bus"
     portfolio = neighbor_portfolio(table; case_id, iteration, mga)
-    hydrogen = [(p.region, p.technology) for p in eachrow(portfolio)
-                if something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2] == "Hydrogen"]
+    fuel_of(p) = something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2]
+    hydrogen = [(p.region, p.technology) for p in eachrow(portfolio) if fuel_of(p) == "Hydrogen"]
+    nuclear = [(p.region, p.technology) for p in eachrow(portfolio) if fuel_of(p) == "Uranium"]
     h2 = Dict{Tuple{String,String},Tuple{Float64,Float64}}()
-    if !isempty(hydrogen)
+    nu = Dict{Tuple{String,String},Tuple{Float64,Float64}}()
+    if !isempty(hydrogen) || !isempty(nuclear)
         case = something(genx_case, isdir(table) ? table : nothing, Some(nothing))
-        case === nothing && throw(ArgumentError("the solution has hydrogen in the neighbor zones " *
-                                                "($(join(join.(hydrogen, " "), ", "))): give the GenX case " *
-                                                "(--case, or genx_case) for its heat rates and fuel price"))
-        h2 = hydrogen_costs(case, hydrogen)
+        case === nothing && throw(ArgumentError("the solution has hydrogen or nuclear in the neighbor zones " *
+                                                "($(join(join.(vcat(hydrogen, nuclear), " "), ", "))): give the " *
+                                                "GenX case (--case, or genx_case) for their heat rates and costs"))
+        isempty(hydrogen) || (h2 = hydrogen_costs(case, hydrogen))
+        isempty(nuclear) || (nu = nuclear_costs(case, nuclear))
     end
     grid = joinpath(run_dir, "config", "grid")
     shares = neighbor_shares(grid)
@@ -477,6 +504,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
             if t !== nothing
                 unit, fuel, rate, column, cost = t
                 fuel == "Hydrogen" && ((rate, cost) = h2[(region, tech)])
+                fuel == "Uranium" && ((rate, cost) = nu[(region, tech)])
                 column = column == "gas" ? NEIGHBOR_GAS_COLUMN[region] : column
                 P = mw * f
                 push!(units, (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat,

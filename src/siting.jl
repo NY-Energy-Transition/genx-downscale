@@ -189,12 +189,14 @@ function read_nuclear_fleet(path=nothing; goldbook=nothing)
 end
 
 """
-    nuclear(capacity, buses; fleet=nothing, new_bus=nothing)
+    nuclear(capacity, buses; fleet=nothing, new_bus=nothing, costs=nothing)
 
-nuclear_config.csv: existing units retired oldest first to GenX's existing nuclear, plus new nuclear. Returns (units,
-report); report has one row per pool with GenX's and the kept existing capacity.
+nuclear_config.csv: existing units retired oldest first to GenX's existing nuclear, plus new nuclear. With `costs`, a
+Dict from GenX resource to marginal cost in \$/MWh, each unit gets COST_1: the EndCap-weighted mean of the costs of
+the GenX resources it stands for (its pool's existing or new nuclear). Returns (units, report); report has one
+row per pool with GenX's and the kept existing capacity.
 """
-function nuclear(capacity::AbstractDataFrame, buses::AbstractDataFrame; fleet=nothing, new_bus=nothing)
+function nuclear(capacity::AbstractDataFrame, buses::AbstractDataFrame; fleet=nothing, new_bus=nothing, costs=nothing)
     fleet = something(fleet, read_nuclear_fleet())
     new_bus = something(new_bus, Dict{String, Int}())
     is_existing = fullmatch.(EXISTING_NUCLEAR, capacity.technology)
@@ -238,7 +240,19 @@ function nuclear(capacity::AbstractDataFrame, buses::AbstractDataFrame; fleet=no
                           Qc1min=0.0, Qc1max=0.0, Qc2min=0.0, Qc2max=0.0, maxRampAgc=0.01 * mw, maxRamp10=0.05 * mw,
                           maxRamp30=0.3 * mw, Ramp_Q=0.0, APF=0.0, zone=zone[bus]))
     end
-    return vcat(units[:, NUCLEAR_COLUMNS], new_units), report
+    out = vcat(units[:, NUCLEAR_COLUMNS], new_units)
+    costs === nothing && return out, report
+    function pool_cost(rows, pool)
+        r = findall(rows .& (capacity.genx_zone .== pool))
+        isempty(r) && throw(ArgumentError("GenX has no nuclear resource in $pool to price its unit by"))
+        c = [haskey(costs, x) ? Float64(costs[x]) : throw(ArgumentError("no cost for GenX resource $x"))
+             for x in capacity.resource[r]]
+        w = Float64.(capacity.EndCap[r])
+        return np_sum(w) > 0 ? np_average(c, w) : np_mean(c)
+    end
+    out.COST_1 = vcat([pool_cost(is_existing, p) for p in units.pool],
+                      [pool_cost(is_new, pool_of(z)) for z in new_units.zone])
+    return out, report
 end
 
 """

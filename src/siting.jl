@@ -36,12 +36,11 @@
 #   when within_zone="anchor" and the units are in the pool, and of all the matched units otherwise.
 # - Pumped hydro goes to the existing plants' buses (PUMPED_HYDRO_BUS); GenX pumped hydro in another pool is an error.
 # - Existing nuclear: the existing units (src/data/existing_nuclear.csv) are retired oldest first, by Gold Book
-#   in-service date, until the retired capacity reaches the amount by which the pool's units exceed GenX's existing
-#   nuclear there, so the last unit retired can take the pool below GenX's capacity (gas.jl instead retires a gas unit
-#   only if retiring it brings its pool closer). Where GenX has more existing nuclear than the units, none are added;
-#   capacity_check() reports the difference. New nuclear is one unit per pool, with Pmin = NEW_NUCLEAR_PMIN x Pmax, at a
-#   bus given by the caller, else at the bus of the pool's oldest kept nuclear unit, else at the pool's bus with the
-#   largest baseline load.
+#   in-service date, each only if retiring it brings the pool's nuclear closer to GenX's existing nuclear there, as
+#   gas.jl retires gas units; a pool can keep a reactor and end above GenX's capacity, by at most half that reactor's
+#   size. Where GenX has more existing nuclear than the units, none are added; capacity_check() reports the
+#   difference. New nuclear is one unit per pool, with Pmin = NEW_NUCLEAR_PMIN x Pmax, at a bus given by the caller,
+#   else at the bus of the pool's oldest kept nuclear unit, else at the pool's bus with the largest baseline load.
 # - Hydro: the reference run's plants in each pool are scaled to GenX's hydro capacity there (conventional and small
 #   hydro together); GenX hydro in a pool with no reference plant is an error.
 # - Biomass and flexible demand are not written: ACORN models neither. Biomass is left out because it is small;
@@ -196,6 +195,13 @@ nuclear_config.csv: existing units retired oldest first to GenX's existing nucle
 Dict from GenX resource to marginal cost in \$/MWh, each unit gets COST_1: the EndCap-weighted mean of the costs of
 the GenX resources it stands for (its pool's existing or new nuclear). Returns (units, report); report has one
 row per pool with GenX's and the kept existing capacity.
+
+Existing units are retired whole, by the rule `match_gas` uses for gas: in order of in-service date, a unit is retired
+if retiring it brings the pool closer to GenX's existing nuclear, which is when its Pmax is less than twice the
+capacity still to retire. A unit of exactly twice that capacity is kept. Retirement stops when the capacity still to
+retire is within MIN_MW of zero or below zero, or when no units are left. The Python version retired units in order
+until the retired capacity reached the excess, so the last unit retired could take the pool below GenX's existing
+nuclear by up to that reactor's size. Where GenX has more existing nuclear than the units, none are added.
 """
 function nuclear(capacity::AbstractDataFrame, buses::AbstractDataFrame; fleet=nothing, new_bus=nothing, costs=nothing)
     fleet = something(fleet, read_nuclear_fleet())
@@ -210,10 +216,12 @@ function nuclear(capacity::AbstractDataFrame, buses::AbstractDataFrame; fleet=no
         units = units[sortperm(units.in_service; alg=Base.Sort.DEFAULT_STABLE,
                                lt=(x, y) -> ismissing(x) ? !ismissing(y) : !ismissing(y) && x < y), :]
         target = Float64(get(existing, pool, 0.0))
-        excess, retired = np_sum(units.Pmax) - target, String[]
-        for name in units.Name
-            foldl(+, units.Pmax[in(retired).(units.Name)]; init=0) >= excess - MIN_MW && break
+        gap, retired = np_sum(units.Pmax) - target, String[]   # MW still to retire; negative once retirements overshoot
+        for (name, mw) in zip(units.Name, units.Pmax)
+            gap <= MIN_MW && break                  # within MIN_MW, or overshot (no unit could then help)
+            mw < 2gap || continue                   # retiring it would not bring the pool closer: keep it
             push!(retired, name)
+            gap -= mw
         end
         keep = units[.!in(retired).(units.Name), :]
         push!(kept, keep)

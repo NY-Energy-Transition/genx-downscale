@@ -152,6 +152,18 @@ lookup(df, key, value, k) = only(df[df[!, key] .== k, value])
                      "the solution has nuclear: give the GenX case (--case, or genx_case)")
     end
 
+    @testset "nuclear keeps a reactor when retiring it would leave the pool farther from GenX's capacity" begin
+        # 600 MW of units (100, 200 and 300 MW, oldest first) against GenX's 450 MW: retiring Old leaves 50 MW to
+        # retire, and retiring Mid or New would leave the pool 150 or 250 MW short, so both stay, 50 MW above GenX's
+        cap = capacity_table(("NY_Z_C&E_nuclear_1", "nuclear", 450.0))
+        _, report = G.nuclear(cap, make_buses(); fleet=nuclear_fleet())
+        @test lookup(report, :pool, :retired, "C&E") == "Old" && lookup(report, :pool, :kept_mw, "C&E") == 500
+        # against 400 MW, Mid is exactly twice the 100 MW left after Old and stays (a tie keeps the unit)
+        _, report = G.nuclear(capacity_table(("NY_Z_C&E_nuclear_1", "nuclear", 400.0)), make_buses();
+                              fleet=nuclear_fleet())
+        @test lookup(report, :pool, :retired, "C&E") == "Old" && lookup(report, :pool, :kept_mw, "C&E") == 500
+    end
+
     @testset "hydrogen is spread by bus load" begin
         cap = capacity_table(("NY_Z_C&E_hydrogen_hframe_cc_retrofitngcc_moderate_0", "hydrogen", 300.0))
         retired = gas_units()[[2, 3], :]                                      # cc2 at bus 3, st1 at bus 2

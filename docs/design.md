@@ -242,12 +242,16 @@ GenX left unchanged (StartCap = EndCap).
   GenX's, above or below; otherwise the next unit is drawn. gas.py copied drawn units until the shortfall was covered,
   so the last copy could take the pool above GenX's capacity by up to its size. In the least-cost case, F now has 41 MW
   more than GenX's 3,507 MW, where it had 284 MW more (decision 2 of 2026-12-08).
+- Nuclear retirement (decision of 2026-12-16): existing nuclear units are retired oldest first, by Gold Book
+  in-service date, each only if retiring it brings the pool's nuclear closer to GenX's existing nuclear (the rule for
+  gas), so a pool can keep a reactor and end above GenX's capacity, by at most half that reactor's size. siting.py
+  retired units until the retired capacity covered the excess. GenX keeps all of New York's existing nuclear in the
+  least-cost and MGA solutions of the base and policy studies, so the nuclear written for them is unchanged.
 - `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
   bus, and hydrogen at the buses of its matched gas units, in proportion to their capacity, or split by zone load
   where the units lie outside the pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat
   rate of the matched units at its bus when they are in the pool, and of all the matched units otherwise.
-- Existing nuclear units are retired oldest first, by Gold Book in-service date, to GenX's existing nuclear in the
-  pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
+- New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.
 - Nuclear's cost (decision of 2026-12-16; it replaces the last sentence of the neighbors' hydrogen item below, which
   kept nuclear's fixed cost): each nuclear unit, in New York and in the neighbor regions, takes GenX's cost: the fuel

@@ -293,6 +293,33 @@ GenX left unchanged (StartCap = EndCap).
   retrofits included), where New York's units all take 6.08 (decision of 2026-12-08). At the case's hydrogen price
   ($29.26/MMBtu in Current_Policy_p3) a combustion turbine costs $284.4/MWh and a combined cycle $177.9/MWh;
   neighbors.py had fixed $150 and $100 with heat rates of 9.7 and 6.4. Nuclear and biomass keep their fixed costs.
+- Neighbors' load growth (decision of 2026-12-15): `neighbors --growth` chooses how the neighbor regions' load grows
+  from its 2019 level, through `monthly_factors.csv`. `ny`, the default, gives every region New York's monthly factors,
+  as before. `efs` scales New York's growth in each component by the region's growth in an EFS scenario relative to
+  New York's: factor_r(m) = 1 + (base - 1) g_other + res g_res R(m)/B(m) + com g_com C(m)/B(m), where base, res and com
+  are New York's levels, R(m)/B(m) and C(m)/B(m) New York's monthly ResStock and ComStock load over its baseline, and
+  g_c the region's increase in component c from 2018 to the model year, as a fraction of its 2018 total, over New
+  York's. The scenario is study.toml's (High electrification, Moderate technology, 2040). Regions are whole states:
+  ISONE is the six New England states, PJM_East New Jersey, Delaware and Maryland (EFS has no rows for the District of
+  Columbia), PJM_Rest Pennsylvania, Ohio, West Virginia, Virginia and Illinois. IESO, outside EFS, keeps New York's
+  factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
+  series of its own. With `efs` the file has a region column, which ACORN reads from
+  NY-Energy-Transition/ACORN.jl#48.
+- Neighbors' thermal units by fuel and unit type (decision of 2026-12-16): the neighbors' thermal units can be merged
+  into one representative unit per fuel and UnitType at each bus (`thermal = "type"`), for an approximate merit order
+  and a smaller model; exact dispatch of the neighbors' fleets is not needed. Gas combined cycles and combustion
+  turbines stay apart because they peak differently. Gas steam units, a small share of the gas fleet with the
+  turbines' heat rate, count as combustion turbines (`MERGED_UNIT_TYPE`); the steam units of other fuels keep their
+  UnitType. Pmax and the ramps are summed, and the heat rates and COST_1, the columns ACORN prices a unit by, are
+  averaged weighted by Pmax. Each fuel has one fuel price column in a region, so the merged unit keeps it. For the
+  least-cost solution, 98 units become 50; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
+  turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02 and 29,739 MW at 10.41. `units`, one unit per
+  technology and bus, stays the default.
+- Neighbors' storage by bus (decision of 2026-12-16): the neighbors' storage units can be merged into one unit per bus
+  (`storage = "bus"`), with the bus's summed power (EndCap) and energy (EndEnergyCap), so a bus's batteries and pumped
+  storage become one unit whose duration is their energy over their power. ACORN builds every neighbor storage unit
+  with New York's efficiency and costs, so no other parameter is merged. For the least-cost solution, 28 units become
+  11. `units` stays the default.
 
 ## Port to Julia (2026-12-13)
 

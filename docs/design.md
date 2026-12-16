@@ -286,12 +286,13 @@ GenX left unchanged (StartCap = EndCap).
 - Neighbors' thermal units by fuel and unit type (decision of 2026-12-16): the neighbors' thermal units can be merged
   into one representative unit per fuel and UnitType at each bus (`thermal = "type"`), for an approximate merit order
   and a smaller model; exact dispatch of the neighbors' fleets is not needed. Gas combined cycles and combustion
-  turbines stay apart because they peak differently, and the rule has no special cases, so PJM's gas steam units are
-  a third gas unit. Pmax and the ramps are summed, and the heat rates and COST_1, the columns ACORN prices a unit by,
-  are averaged weighted by Pmax. Each fuel has one fuel price column in a region, so the merged unit keeps it. For the
-  least-cost solution, 98 units become 55; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
-  turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02, 26,750 MW at 10.4 and, for steam, 2,989 MW at
-  10.5. `units`, one unit per technology and bus, stays the default.
+  turbines stay apart because they peak differently. Gas steam units, a small share of the gas fleet with the
+  turbines' heat rate, count as combustion turbines (`MERGED_UNIT_TYPE`); the steam units of other fuels keep their
+  UnitType. Pmax and the ramps are summed, and the heat rates and COST_1, the columns ACORN prices a unit by, are
+  averaged weighted by Pmax. Each fuel has one fuel price column in a region, so the merged unit keeps it. For the
+  least-cost solution, 98 units become 50; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
+  turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02 and 29,739 MW at 10.41. `units`, one unit per
+  technology and bus, stays the default.
 
 ## Port to Julia (2026-12-13)
 

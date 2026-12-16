@@ -45,6 +45,10 @@ const NEIGHBOR_FUEL_LABEL = Dict("Natural Gas" => "gas", "Coal" => "coal", "Uran
                                  "Biomass" => "biomass", "Hydrogen" => "hydrogen")
 const NEIGHBOR_TYPE_LABEL = Dict("Combined Cycle" => "cc", "Combined Cycle CCS" => "cc_ccs",
                                  "Combustion Turbine" => "ct", "Steam Turbine" => "st", "Nuclear" => "nuclear")
+"""The (FuelType, UnitType) pairs that `merge_thermal` merges under another UnitType: gas steam units, a small share of
+the gas fleet with the heat rate of the turbines, join the gas combustion turbines."""
+const MERGED_UNIT_TYPE = Dict(("Natural Gas", "Steam Turbine") => "Combustion Turbine")
+merged_unit_type(fuel, unit_type) = get(MERGED_UNIT_TYPE, (String(fuel), String(unit_type)), String(unit_type))
 """Thermal columns that `merge_thermal` sums (capacity and ramps) and averages weighted by Pmax (heat rates and
 costs); it takes every other column from the group's first unit."""
 const MERGED_SUM = ("Pmax", "Pmin", "maxRampAgc", "maxRamp10", "maxRamp30", "maxRamp60")
@@ -308,19 +312,21 @@ end
 
 One unit for each region, bus, FuelType and UnitType of the neighbors' thermal table `thermal` (as `build_neighbors`
 builds it), named by `type_unit_name`, such as ISONE_gas_cc_21: a bus's gas combined cycles become one unit and its gas
-turbines another. Pmax, Pmin and the ramps are summed (`MERGED_SUM`); heat rates and COST_1 are averaged weighted by
-Pmax (`MERGED_MEAN`). The units of a group share one fuel_price_column. The rows are sorted by region (in the order of
-`NEIGHBOR_BUSES`), bus, FuelType and UnitType.
+combustion turbines another. Gas steam units count as combustion turbines (`MERGED_UNIT_TYPE`); the steam units of
+other fuels keep their UnitType. Pmax, Pmin and the ramps are summed (`MERGED_SUM`); heat rates and COST_1 are averaged
+weighted by Pmax (`MERGED_MEAN`). The units of a group share one fuel_price_column. The rows are sorted by region (in
+the order of `NEIGHBOR_BUSES`), bus, FuelType and UnitType.
 """
 function merge_thermal(thermal::AbstractDataFrame)
     nrow(thermal) == 0 && return thermal
     order = Dict(r => i for (i, r) in enumerate(first.(NEIGHBOR_BUSES)))
-    keys_ = unique([(r.region, Int(r.bus_id), String(r.FuelType), String(r.UnitType)) for r in eachrow(thermal)])
+    unit_types = merged_unit_type.(thermal.FuelType, thermal.UnitType)
+    keys_ = unique(collect(zip(thermal.region, Int.(thermal.bus_id), String.(thermal.FuelType), unit_types)))
     sort!(keys_; by=k -> (order[k[1]], k[2], k[3], k[4]))
     rows = DataFrame()
     for (region, bus, fuel, unit) in keys_
         g = thermal[(thermal.region .== region) .& (thermal.bus_id .== bus) .& (thermal.FuelType .== fuel) .&
-                    (thermal.UnitType .== unit), :]
+                    (unit_types .== unit), :]
         columns = unique(g.fuel_price_column)
         length(columns) == 1 || throw(ArgumentError("$region's $fuel $unit units at bus $bus have fuel price " *
                                                     "columns $(join(columns, ", ")); merged units need one"))
@@ -330,7 +336,7 @@ function merge_thermal(thermal::AbstractDataFrame)
             row[c] = c in MERGED_SUM ? foldl(+, Float64.(g[!, c])) :
                      c in MERGED_MEAN ? foldl(+, P .* Float64.(g[!, c])) / foldl(+, P) : g[1, c]
         end
-        row["Name"] = type_unit_name(region, fuel, unit, bus)
+        row["Name"], row["UnitType"] = type_unit_name(region, fuel, unit, bus), unit
         push!(rows, NamedTuple(Symbol(c) => row[c] for c in names(g)); promote=true)
     end
     return rows

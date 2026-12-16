@@ -369,13 +369,15 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         end
         units, merged = nb_read(units_run, "thermal_config.csv"), nb_read(type_run, "thermal_config.csv")
         @test names(merged) == NB_COLUMNS["thermal_config.csv"]
-        groups = unique(zip(units.region, units.bus_id, units.FuelType, units.UnitType))
+        # gas steam units are merged with the gas combustion turbines
+        type_of(f, t) = (f, t) == ("Natural Gas", "Steam Turbine") ? "Combustion Turbine" : t
+        utype = type_of.(units.FuelType, units.UnitType)
+        groups = unique(zip(units.region, units.bus_id, units.FuelType, utype))
         # ISO-NE: two combined cycles, a turbine, a steam unit and biomass at 3 buses; coal in PJM_East and nuclear
         # and a turbine in IESO at 2 buses each
-        @test nrow(units) == 3 * 5 + 2 + 2 + 2 && nrow(merged) == length(groups) == 3 * 4 + 2 + 2 + 2
+        @test nrow(units) == 3 * 5 + 2 + 2 + 2 && nrow(merged) == length(groups) == 3 * 3 + 2 + 2 + 2
         for (r, b, f, t) in groups                                     # capacity by region, bus, fuel and type kept
-            u = units[(units.region .== r) .& (units.bus_id .== b) .& (units.FuelType .== f) .&
-                      (units.UnitType .== t), :]
+            u = units[(units.region .== r) .& (units.bus_id .== b) .& (units.FuelType .== f) .& (utype .== t), :]
             m = only(eachrow(merged[(merged.region .== r) .& (merged.bus_id .== b) .& (merged.FuelType .== f) .&
                                     (merged.UnitType .== t), :]))
             @test m.Pmax ≈ sum(u.Pmax) && m.maxRamp10 ≈ sum(u.maxRamp10) && m.maxRampAgc ≈ sum(u.maxRampAgc)
@@ -387,10 +389,11 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test cc.Pmax ≈ 840 && cc.heat_rate ≈ (1000 * 6.4 + 400 * 7.2) / 1400
         @test (cc.UnitType, cc.FuelType, cc.fuel_price_column, cc.COST_1) ==
               ("Combined Cycle", "Natural Gas", "NG_K", 0.0)
-        ct, st = nb_row(merged, "ISONE_gas_ct_35"), nb_row(merged, "ISONE_gas_st_35")
-        @test (ct.UnitType, ct.heat_rate) == ("Combustion Turbine", 10.5) && ct.Pmax ≈ 300
-        @test (st.UnitType, st.heat_rate) == ("Steam Turbine", 10.5) && st.Pmax ≈ 60
-        @test nb_row(merged, "ISONE_biomass_st_21").COST_1 == 35.0
+        ct = nb_row(merged, "ISONE_gas_ct_35")                       # 500 MW of turbines and 100 MW of steam
+        @test (ct.UnitType, ct.heat_rate) == ("Combustion Turbine", 10.5) && ct.Pmax ≈ 360
+        @test !any(contains("gas_st"), merged.Name)
+        biomass = nb_row(merged, "ISONE_biomass_st_21")                # other fuels' steam units keep their type
+        @test (biomass.UnitType, biomass.COST_1) == ("Steam Turbine", 35.0)
         nuclear = nb_row(merged, "IESO_nuclear_103")
         @test (nuclear.UnitType, nuclear.COST_1, nuclear.Pmax) == ("Nuclear", 9.0, 250.0)
         @test ismissing(nuclear.fuel_price_column)

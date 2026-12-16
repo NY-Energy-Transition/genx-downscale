@@ -248,7 +248,7 @@ lists the limits changed.
 For ACORN's `"neighbors": "nodes"` option, `neighbors` writes the run's `config/neighbors/` from GenX's neighbor zones.
 The command below takes them from the least-cost solution in an MGA study's combined table; `--mga Min --iter 7` would
 take the Min solution at Iter 7 instead. `--load-dir` holds New York's load series, and `--years` gives the years whose
-hours enter the monthly load factors:
+hours enter the monthly load factors (with `--growth` `ny` or `efs`):
 
 ```
 julia --project=. -m GenXTools neighbors --genx <study>/MGA_Combined_Results/combined_capacity_multIter_p3.csv \
@@ -272,8 +272,16 @@ region's factors scale New York's growth in other load, ResStock and ComStock by
 scenario relative to New York's (`--efs-electrification`, `--efs-technology` and `--efs-year`; High, Moderate and
 2040 by default), and the file has columns region, month and factor. `--efs-dir` holds the scenario's profiles of New
 York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as NY-Energy-Transition/ny-load-model's
-`download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. ACORN reads the region column
-from NY-Energy-Transition/ACORN.jl#48 on; earlier versions need the default.
+`download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. With `genx`, each region's
+factors scale its network load (ny-load-model's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's
+demand month by month, so that in 2012 weather the load in each month equals GenX's demand in the region's zone; other
+weather years keep the network's variation with temperature. `genx` needs the case (`--case`, or `--genx` as a case
+directory), whose `system/Demand_data.csv` must have all 8760 hours, and the network load in 2012 weather
+(`--neighbor-load <neighbor_load_2012.csv>`); it ignores `--load-dir` and `--years`, which the command still
+requires. Like New York's fitted load, GenX's demand is gross of distributed PV. It also includes the regions' EV
+charging, so a run with these factors should not add the neighbors' EV load. As with `efs`, the file has columns
+region, month and factor. ACORN reads the region column from NY-Energy-Transition/ACORN.jl#48 on; earlier versions
+need the default.
 
 `--thermal` sets the neighbors' thermal units. With `units`, the default, `thermal_config.csv` has one unit per GenX
 technology and bus. With `type`, it has one unit per region, bus, fuel and unit type, named like `ISONE_gas_cc_21`

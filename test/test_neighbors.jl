@@ -330,6 +330,136 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                      "has no hydrogen column")
     end
 
+    @testset "growth from EFS" begin
+        fx7 = neighbor_fixture(scratch())
+        run7 = only(fx7.runs)
+        # New York's monthly sums over 2001: baseline 200 MW an hour, ResStock 20m and ComStock 20 (fixture)
+        scaling = Dict("base" => 1.2, "res" => 0.5, "com" => 2.0)
+        growth = DataFrame(region=["NY", "ISONE", "PJM_East", "PJM_Rest"], base_twh=1.0,
+                           other=[0.1, 0.05, 0.2, -0.1], res=[0.05, 0.1, 0.05, 0.0], com=[0.02, 0.02, 0.01, 0.04],
+                           ev=0.0)
+        f = G.monthly_factors(fx7.load_dir, scaling, [2001]; growth)
+        @test names(f) == ["region", "month", "factor"]
+        @test f.region == repeat(first.(G.NEIGHBOR_BUSES); inner=12) && f.month == repeat(1:12, 4)
+        factor(r) = f[f.region .== r, :factor]
+        ny = [round(1.4 + 0.05m; digits=4) for m in 1:12]         # (1.2 x 200 + 0.5 x 20m + 2 x 20) / 200
+        @test G.monthly_factors(fx7.load_dir, scaling, [2001]).factor == ny
+        @test factor("IESO") == ny                                 # no EFS profiles: New York's factors
+        # 1 + 0.2 g_other + 0.5 g_res (20m / 200) + 2 g_com (20 / 200)
+        @test factor("ISONE") ≈ [1 + 0.2 * 0.5 + 0.05m * 2 + 0.2 * 1 for m in 1:12]
+        @test factor("PJM_East") ≈ [1 + 0.2 * 2 + 0.05m * 1 + 0.2 * 0.5 for m in 1:12]
+        @test factor("PJM_Rest") ≈ fill(1 - 0.2 + 0.2 * 2, 12)
+        # New York's own growth gives New York's factors
+        same = DataFrame(region=["NY", "ISONE"], base_twh=1.0, other=0.1, res=0.05, com=0.02, ev=0.0)
+        @test G.monthly_factors(fx7.load_dir, scaling, [2001]; growth=same).factor[1:12] ≈ ny
+
+        redirect_stdout(() -> build_neighbors(fx7.table, run7; load_dir=fx7.load_dir, years=[2001], growth,
+                                              genx_case=fx7.case), devnull)
+        written = nb_read(run7, "monthly_factors.csv")
+        @test names(written) == ["region", "month", "factor"] && nrow(written) == 48
+        @test written.factor == G.monthly_factors(fx7.load_dir, NB_SCALING, [2001]; growth).factor
+
+        bad(g) = () -> G.monthly_factors(fx7.load_dir, scaling, [2001]; growth=g)
+        @test throws(bad(growth[2:end, :]), ArgumentError, "needs one row for NY")
+        @test throws(bad(vcat(growth, DataFrame(region="PJM", base_twh=1.0, other=0.0, res=0.0, com=0.0, ev=0.0))),
+                     ArgumentError, "regions PJM, which are not neighbor regions")
+        @test throws(bad(DataFrame(region=["NY"], base_twh=1.0, other=0.1, res=0.0, com=0.02, ev=0.0)),
+                     ArgumentError, "New York's EFS growth in res is 0.0")
+        @test throws(bad(DataFrame(region=["NY", "ISONE"], base_twh=1.0, other=[0.1, -1.0], res=0.05, com=0.02,
+                                   ev=0.0)), ArgumentError, "ISONE's monthly factors from EFS are not all positive")
+    end
+
+    @testset "thermal units merged by fuel and unit type" begin
+        fx8 = neighbor_fixture(scratch(); runs=["units", "default", "type"])
+        # ISO-NE gains a second combined cycle, a combustion turbine, a steam unit and a biomass unit
+        extra = [("NENG_Rest_natural_gas_fired_combined_cycle_1", 1, 400.0, 0.0),
+                 ("NENG_Rest_natural_gas_fired_combustion_turbine_1", 1, 500.0, 0.0),
+                 ("NENG_Rest_natural_gas_steam_turbine_1", 1, 100.0, 0.0), ("NENG_Rest_biomass_1", 1, 50.0, 0.0)]
+        table = joinpath(dirname(fx8.table), "genx_extra.csv")
+        CSV.write(table, vcat(CSV.read(fx8.table, DataFrame),
+                              DataFrame(Resource=first.(extra), Zone=Float64.(getindex.(extra, 2)),
+                                        EndCap=getindex.(extra, 3), EndEnergyCap=last.(extra),
+                                        var"case id"="results", Iter=0, MGA="Results")))
+        units_run, default_run, type_run = fx8.runs
+        build(run; kw...) = redirect_stdout(() -> build_neighbors(table, run; load_dir=fx8.load_dir, years=[2001],
+                                                                    genx_case=fx8.case, kw...), devnull)
+        build(units_run; thermal="units")
+        build(default_run)
+        s = build(type_run; thermal="type")
+        file(run) = read(joinpath(run, "config", "neighbors", "thermal_config.csv"), String)
+        @test file(units_run) == file(default_run)                     # "units" is the default
+        for f in ("loads.csv", "renewable_config.csv", "hydro_config.csv", "storage_config.csv",
+                  "monthly_factors.csv")
+            @test read(joinpath(units_run, "config", "neighbors", f)) ==
+                  read(joinpath(type_run, "config", "neighbors", f))
+        end
+        units, merged = nb_read(units_run, "thermal_config.csv"), nb_read(type_run, "thermal_config.csv")
+        @test names(merged) == NB_COLUMNS["thermal_config.csv"]
+        # gas steam units are merged with the gas combustion turbines
+        type_of(f, t) = (f, t) == ("Natural Gas", "Steam Turbine") ? "Combustion Turbine" : t
+        utype = type_of.(units.FuelType, units.UnitType)
+        groups = unique(zip(units.region, units.bus_id, units.FuelType, utype))
+        # ISO-NE: two combined cycles, a turbine, a steam unit and biomass at 3 buses; coal in PJM_East and nuclear
+        # and a turbine in IESO at 2 buses each
+        @test nrow(units) == 3 * 5 + 2 + 2 + 2 && nrow(merged) == length(groups) == 3 * 3 + 2 + 2 + 2
+        for (r, b, f, t) in groups                                     # capacity by region, bus, fuel and type kept
+            u = units[(units.region .== r) .& (units.bus_id .== b) .& (units.FuelType .== f) .& (utype .== t), :]
+            m = only(eachrow(merged[(merged.region .== r) .& (merged.bus_id .== b) .& (merged.FuelType .== f) .&
+                                    (merged.UnitType .== t), :]))
+            @test m.Pmax ≈ sum(u.Pmax) && m.maxRamp10 ≈ sum(u.maxRamp10) && m.maxRampAgc ≈ sum(u.maxRampAgc)
+            @test m.heat_rate ≈ sum(u.Pmax .* u.heat_rate) / sum(u.Pmax) && m.HeatRateLM_1 ≈ m.heat_rate
+        end
+        @test s.thermal_mw[1] == round(Int, sum(units.Pmax))
+        cc = nb_row(merged, "ISONE_gas_cc_35")
+        # 1,000 MW of combined cycle at 6.4 MMBtu/MWh and 400 MW at 7.2, at 0.6 of each
+        @test cc.Pmax ≈ 840 && cc.heat_rate ≈ (1000 * 6.4 + 400 * 7.2) / 1400
+        @test (cc.UnitType, cc.FuelType, cc.fuel_price_column, cc.COST_1) ==
+              ("Combined Cycle", "Natural Gas", "NG_K", 0.0)
+        ct = nb_row(merged, "ISONE_gas_ct_35")                       # 500 MW of turbines and 100 MW of steam
+        @test (ct.UnitType, ct.heat_rate) == ("Combustion Turbine", 10.5) && ct.Pmax ≈ 360
+        @test !any(contains("gas_st"), merged.Name)
+        biomass = nb_row(merged, "ISONE_biomass_st_21")                # other fuels' steam units keep their type
+        @test (biomass.UnitType, biomass.COST_1) == ("Steam Turbine", 35.0)
+        nuclear = nb_row(merged, "IESO_nuclear_103")
+        @test (nuclear.UnitType, nuclear.Pmax) == ("Nuclear", 250.0) && nuclear.COST_1 ≈ NB_NUCLEAR_COST
+        @test ismissing(nuclear.fuel_price_column)
+        @test nb_row(merged, "PJM_East_coal_st_124").fuel_price_column == "coal_NY"
+        @test merged.Name == [G.type_unit_name(r.region, r.FuelType, r.UnitType, r.bus_id) for r in eachrow(merged)]
+        @test allunique(merged.Name)
+        @test issorted(collect(zip([findfirst(==(r), first.(G.NEIGHBOR_BUSES)) for r in merged.region],
+                                   merged.bus_id, merged.FuelType, merged.UnitType)))
+        @test throws(() -> build(type_run; thermal="fuel"), ArgumentError, "thermal is \"units\" or \"type\"")
+    end
+
+    @testset "storage units merged by bus" begin
+        fx9 = neighbor_fixture(scratch(); runs=["units", "bus"])
+        units_run, bus_run = fx9.runs
+        build(run; kw...) = redirect_stdout(() -> build_neighbors(fx9.table, run; load_dir=fx9.load_dir,
+                                                                    years=[2001], genx_case=fx9.case, kw...), devnull)
+        build(units_run)
+        s = build(bus_run; storage="bus")
+        for f in ("loads.csv", "thermal_config.csv", "renewable_config.csv", "hydro_config.csv", "monthly_factors.csv")
+            @test read(joinpath(units_run, "config", "neighbors", f)) ==
+                  read(joinpath(bus_run, "config", "neighbors", f))
+        end
+        units, merged = nb_read(units_run, "storage_config.csv"), nb_read(bus_run, "storage_config.csv")
+        @test names(merged) == NB_COLUMNS["storage_config.csv"]
+        # batteries at PJM_East's two buses and IESO's two, and a battery and pumped storage at PJM_Rest's 134
+        @test nrow(units) == 6 && nrow(merged) == 5
+        @test merged.Name == ["IESO_storage_102", "IESO_storage_103", "PJM_East_storage_124", "PJM_East_storage_125",
+                              "PJM_Rest_storage_134"]
+        @test merged.Name == G.storage_unit_name.(merged.region, merged.bus_id)
+        for r in eachrow(merged)                                       # power and energy by bus kept
+            u = units[units.bus_id .== r.bus_id, :]
+            @test r.EndCap ≈ sum(u.EndCap) && r.EndEnergyCap ≈ sum(u.EndEnergyCap)
+            @test (r.zone, r.region, r.latitude, r.longitude) == (u.zone[1], u.region[1], u.latitude[1], u.longitude[1])
+        end
+        rest = nb_row(merged, "PJM_Rest_storage_134")                  # 300 MW for 4 h and 200 MW for 8 h
+        @test (rest.EndCap, rest.EndEnergyCap) == (500.0, 2800.0)
+        @test s.storage_mw[1] == round(Int, sum(units.EndCap))
+        @test throws(() -> build(bus_run; storage="plants"), ArgumentError, "storage is \"units\" or \"bus\"")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
@@ -342,5 +472,46 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         write(table, "region,bus_id,share\nPJM_East,124,0.5\nPJM_East,125,0.5\n")
         @test redirect_stdout(() -> G.run_command(vcat(args, ["--bus-shares", table]); testing=true), devnull) == 0
         @test nb_read(run3, "loads.csv")[6:7, :share] == [0.5, 0.5]
+
+        # --growth efs reads EFS's state files: New York's and those of each region's states
+        efs = joinpath(dirname(run3), "efs")
+        mkpath(efs)
+        grow = Dict("NY" => (110.0, 30.0), "ISONE" => (101.0, 40.0), "PJM_East" => (120.0, 20.0),
+                    "PJM_Rest" => (105.0, 25.0))                     # 2040's other and heating load, MW
+        for (region, states) in ["NY" => ["NY"]; G.EFS_STATES], state in states
+            other, heat = grow[region]
+            rows = ["Year,LocalHourID,Sector,Subsector,LoadMW", "2018,1,Industrial,other,100",
+                    "2018,1,Residential,space heating and cooling,20", "2018,1,Commercial,water heating,10",
+                    "2040,1,Industrial,other,$other", "2040,1,Residential,space heating and cooling,$heat",
+                    "2040,1,Commercial,water heating,11"]
+            write(G.efs_path(efs, "High", "Moderate", state), join(rows, "\n") * "\n")
+        end
+        ny = nb_read(run3, "monthly_factors.csv").factor
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "efs"]); testing=true), ArgumentError,
+                     "--growth efs needs --efs-dir")
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--growth", "efs", "--efs-dir", efs]); testing=true),
+                              devnull) == 0
+        f = nb_read(run3, "monthly_factors.csv")
+        growth = G.efs_growth(efs, "High", "Moderate", 2040)
+        @test f.factor == G.monthly_factors(fx3.load_dir, NB_SCALING, 2001:2002; growth).factor
+        @test f.factor[f.region .== "IESO"] == ny
+        @test f.factor[f.region .== "ISONE"] != f.factor[f.region .== "PJM_East"]
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "efs", "--efs-dir", efs, "--efs-year", "2030"]);
+                                         testing=true), ArgumentError, "has no year 2030")
+
+        # --thermal type: one unit per region, bus, fuel and unit type
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--thermal", "type"]); testing=true), devnull) == 0
+        th = nb_read(run3, "thermal_config.csv")
+        @test th.Name == ["ISONE_gas_cc_21", "ISONE_gas_cc_29", "ISONE_gas_cc_35", "IESO_nuclear_102",
+                          "IESO_nuclear_103"]
+        @test sum(th.Pmax) ≈ 1400
+
+        # --storage bus: one storage unit per bus, for the least-cost solution, which has storage
+        least_cost = ["neighbors", "--genx", fx3.table, "--run", run3, "--load-dir", fx3.load_dir, "--years", "2001",
+                      "--case", fx3.case]
+        @test redirect_stdout(() -> G.run_command(vcat(least_cost, ["--storage", "bus"]); testing=true), devnull) == 0
+        @test nb_read(run3, "storage_config.csv").Name == ["IESO_storage_102", "IESO_storage_103",
+                                                           "PJM_East_storage_124", "PJM_East_storage_125",
+                                                           "PJM_Rest_storage_134"]
     end
 end

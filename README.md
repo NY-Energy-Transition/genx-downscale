@@ -266,6 +266,24 @@ columns ISONE, PJM_East, PJM_Rest and IESO, as in NY-Energy-Transition/ny-load-m
 capacity factors (`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`, `neighbor_hydro_<year>.csv`) from
 `TIMESERIES_DIR`; this package does not write them.
 
+`--growth` sets how the neighbors' load grows from its 2019 level, through `monthly_factors.csv`. With `ny`, the
+default, every region takes New York's monthly factors, and the file has columns month and factor. With `efs`, each
+region's factors scale New York's growth in other load, ResStock and ComStock by the region's growth in an EFS
+scenario relative to New York's (`--efs-electrification`, `--efs-technology` and `--efs-year`; High, Moderate and
+2040 by default), and the file has columns region, month and factor. `--efs-dir` holds the scenario's profiles of New
+York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as NY-Energy-Transition/ny-load-model's
+`download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. ACORN reads the region column
+from NY-Energy-Transition/ACORN.jl#48 on; earlier versions need the default.
+
+`--thermal` sets the neighbors' thermal units. With `units`, the default, `thermal_config.csv` has one unit per GenX
+technology and bus. With `type`, it has one unit per region, bus, fuel and unit type, named like `ISONE_gas_cc_21`
+(`merge_thermal`): capacity and ramps are summed and heat rates and costs averaged weighted by capacity, so a bus's gas
+combined cycles become one unit and its gas combustion turbines another. Gas steam units join the combustion turbines.
+
+`--storage` sets the neighbors' storage units. With `units`, the default, `storage_config.csv` has one unit per GenX
+technology and bus. With `bus`, it has one unit per bus, named like `PJM_Rest_storage_134` (`merge_storage`), with the
+bus's summed power and energy.
+
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
 (`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. The regions' nuclear units are priced as `build`
@@ -385,6 +403,7 @@ There is no documentation site. The code is in `src/`:
 | `ties.jl` | `build_ties` | `tie_limits_<label>.csv` (hourly import and export caps per interconnect Source), `genx_day_map_<label>.csv` and `tie_limits_<label>_summary.csv`; `--label` defaults to `--year` |
 | `transmission.jl` | `add_transmission`, `read_expansion` | a run's `config/grid/interfaceflow_limits.csv` and `external_interconnects.csv` with a GenX solution's transmission builds added, and `transmission_expansion.csv` |
 | `neighbors.jl` | `build_neighbors` | a run's `config/neighbors/`: the load shares of the external buses of ISO-NE, PJM_East, PJM_Rest and IESO, monthly load factors, and the regions' thermal, wind and solar, hydro and storage units |
+| `efs.jl` | `efs_growth` | (reader) EFS's growth from 2018 by component for New York and each neighbor region (whole states), from ny-load-model's state files |
 | `genx.jl` | `read_capacity` | (reader) one table of NY resources with class and capacity |
 | `zones.jl` | | (constants) GenX zones and the NYISO zones each covers |
 | `goldbook.jl` | `write_goldbook` | `goldbook_<year>_in_service.csv` from the Gold Book's Table III-2 |

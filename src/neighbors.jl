@@ -187,15 +187,25 @@ function neighbor_portfolio(table::AbstractString; case_id=nothing, iteration=no
 end
 
 """
-    monthly_factors(load_dir, scaling, years)
+    monthly_factors(load_dir, scaling, years; growth=nothing)
 
 New York's mean load in each month as a run scales it, over New York's mean baseline load in the same month: columns
 month and factor (rounded to four decimals). The scaled load is base x baseline + res x ResStock + com x ComStock, with
 base, res and com from `scaling` and each series (load_<component>_<year>.csv in `load_dir`) summed over its zones;
 EV load is left out. Both means are over every hour of that month in `years`.
+
+With `growth`, a table of EFS's growth by region (`efs_growth`), each neighbor region gets its own factors instead,
+which scale New York's growth in each component by the region's EFS growth relative to New York's:
+
+    factor_r(m) = 1 + (base - 1) g_other + res g_res R(m) / B(m) + com g_com C(m) / B(m)
+
+where g_c is the region's growth in component c (as a fraction of its total in EFS's base year) over New York's, and
+R(m), C(m) and B(m) are New York's mean ResStock, ComStock and baseline load in month m. With g_c = 1 the formula gives
+New York's factors. A region that `growth` lacks, such as IESO, takes New York's factors. The result then has columns
+region, month and factor, with 12 rows for each region in the order of `NEIGHBOR_BUSES`.
 """
-function monthly_factors(load_dir::AbstractString, scaling, years::AbstractVector{<:Integer})
-    num, den = zeros(12), zeros(12)
+function monthly_factors(load_dir::AbstractString, scaling, years::AbstractVector{<:Integer}; growth=nothing)
+    num, den, res, com = zeros(12), zeros(12), zeros(12), zeros(12)
     for y in years
         stamps, parts = nothing, Dict{String,Vector{Float64}}()
         for c in ("baseline", "resstock", "comstock")
@@ -216,9 +226,52 @@ function monthly_factors(load_dir::AbstractString, scaling, years::AbstractVecto
         for (i, m) in enumerate(month)
             num[m] += load[i]
             den[m] += parts["baseline"][i]
+            res[m] += parts["resstock"][i]
+            com[m] += parts["comstock"][i]
         end
     end
-    return DataFrame(month=1:12, factor=round.(num ./ den .* 10000.0) ./ 10000.0)    # as numpy's round(x, 4)
+    four(x) = round.(x .* 10000.0) ./ 10000.0                  # as numpy's round(x, 4)
+    ny = four(num ./ den)
+    growth === nothing && return DataFrame(month=1:12, factor=ny)
+    rel = relative_growth(growth)
+    out = DataFrame(region=String[], month=Int[], factor=Float64[])
+    for region in first.(NEIGHBOR_BUSES)
+        if haskey(rel, region)
+            g = rel[region]
+            f = four(1.0 .+ (Float64(scaling["base"]) - 1.0) * g["other"] .+
+                     Float64(scaling["res"]) * g["res"] .* res ./ den .+
+                     Float64(scaling["com"]) * g["com"] .* com ./ den)
+            all(>(0), f) || throw(ArgumentError("$region's monthly factors from EFS are not all positive: " *
+                                                join(f, ", ")))
+        else
+            f = ny
+        end
+        append!(out, DataFrame(region=region, month=1:12, factor=f))
+    end
+    return out
+end
+
+"""
+    relative_growth(growth)
+
+Each neighbor region's EFS growth in other load, res and com (a table from `efs_growth`) divided by New York's, by
+region and component. New York's growth in each must be at least 0.001 of its base-year total in size, or the ratio
+is not meaningful.
+"""
+function relative_growth(growth::AbstractDataFrame)
+    ny = findall(==("NY"), growth.region)
+    length(ny) == 1 || throw(ArgumentError("the EFS growth table needs one row for NY, not $(length(ny))"))
+    unknown = setdiff(growth.region, ["NY"; first.(NEIGHBOR_BUSES)])
+    isempty(unknown) || throw(ArgumentError("the EFS growth table has regions $(join(unknown, ", ")), which are " *
+                                            "not neighbor regions"))
+    base = growth[only(ny), :]
+    for c in ("other", "res", "com")
+        abs(base[c]) >= 1e-3 ||
+            throw(ArgumentError("New York's EFS growth in $c is $(base[c]) of its total, too small to scale the " *
+                                "regions' growth by"))
+    end
+    return Dict(r.region => Dict(c => r[c] / base[c] for c in ("other", "res", "com"))
+                for r in eachrow(growth) if r.region != "NY")
 end
 
 """Write `rows`, or, when `rows` has no columns, a file holding only a newline (as pandas writes such a frame)."""
@@ -230,7 +283,7 @@ end
 
 """
     build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years,
-                    bus_shares=nothing, genx_case=nothing)
+                    bus_shares=nothing, genx_case=nothing, growth=nothing)
 
 Write a run's config/neighbors/ for ACORN's `"neighbors": "nodes"` option, which represents ISO-NE, PJM and IESO by
 load and generators on their external buses: the regions' generators, each region's load shares over its buses, and
@@ -270,7 +323,9 @@ Writes to <run_dir>/config/neighbors/:
 - monthly_factors.csv: month and factor (`monthly_factors`). The factor is New York's mean load in that month as the
   run scales it, over its mean baseline load in the same month, both over the hours of `years`. The scaled load is
   the baseline, ResStock and ComStock series in `load_dir` weighted by load_scaling's base, res and com; EV load is
-  left out.
+  left out. With `growth` (a table from `efs_growth`), the file has columns region, month and factor instead, and
+  each region's factors scale New York's growth in other load, ResStock and ComStock by the region's EFS growth in
+  them relative to New York's; IESO, which EFS does not cover, takes New York's factors.
 
 Technologies that fit none of these files, such as rooftop PV and flexible demand, are left out and listed in the
 summary. A file with no units holds only an empty line, without a header.
@@ -283,7 +338,8 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                          iteration::Union{Nothing,Integer}=nothing, case_id::Union{Nothing,AbstractString}=nothing,
                          load_dir::AbstractString, years::AbstractVector{<:Integer},
                          bus_shares::Union{Nothing,AbstractString}=nothing,
-                         genx_case::Union{Nothing,AbstractString}=nothing)
+                         genx_case::Union{Nothing,AbstractString}=nothing,
+                         growth::Union{Nothing,AbstractDataFrame}=nothing)
     portfolio = neighbor_portfolio(table; case_id, iteration, mga)
     hydrogen = [(p.region, p.technology) for p in eachrow(portfolio)
                 if something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2] == "Hydrogen"]
@@ -306,7 +362,7 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                                               "$region; the regions are $(join(first.(NEIGHBOR_BUSES), ", "))"))
     end
     scaling = JSON.parsefile(joinpath(run_dir, "simulation.json"))["load_scaling"]
-    factors = monthly_factors(load_dir, scaling, years)
+    factors = monthly_factors(load_dir, scaling, years; growth)
 
     out = joinpath(run_dir, "config", "neighbors")
     mkpath(out)

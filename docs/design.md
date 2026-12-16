@@ -271,6 +271,18 @@ GenX left unchanged (StartCap = EndCap).
   retrofits included), where New York's units all take 6.08 (decision of 2026-12-08). At the case's hydrogen price
   ($29.26/MMBtu in Current_Policy_p3) a combustion turbine costs $284.4/MWh and a combined cycle $177.9/MWh;
   neighbors.py had fixed $150 and $100 with heat rates of 9.7 and 6.4. Nuclear and biomass keep their fixed costs.
+- Neighbors' load growth (decision of 2026-12-15): `neighbors --growth` chooses how the neighbor regions' load grows
+  from its 2019 level, through `monthly_factors.csv`. `ny`, the default, gives every region New York's monthly factors,
+  as before. `efs` scales New York's growth in each component by the region's growth in an EFS scenario relative to
+  New York's: factor_r(m) = 1 + (base - 1) g_other + res g_res R(m)/B(m) + com g_com C(m)/B(m), where base, res and com
+  are New York's levels, R(m)/B(m) and C(m)/B(m) New York's monthly ResStock and ComStock load over its baseline, and
+  g_c the region's increase in component c from 2018 to the model year, as a fraction of its 2018 total, over New
+  York's. The scenario is study.toml's (High electrification, Moderate technology, 2040). Regions are whole states:
+  ISONE is the six New England states, PJM_East New Jersey, Delaware and Maryland (EFS has no rows for the District of
+  Columbia), PJM_Rest Pennsylvania, Ohio, West Virginia, Virginia and Illinois. IESO, outside EFS, keeps New York's
+  factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
+  series of its own. With `efs` the file has a region column, which ACORN reads from
+  NY-Energy-Transition/ACORN.jl#48.
 
 ## Port to Julia (2026-12-13)
 

@@ -258,9 +258,9 @@ end
 """
     GenXGrowth(case_dir, neighbor_load)
 
-The `growth` of `monthly_factors` and `build_neighbors` that scales each neighbor region's load to the GenX case's
-demand month by month (`genx_factors`). `case_dir` is the GenX case and `neighbor_load` the path of the regions'
-network load in 2012 weather, the weather of GenX's demand (neighbor_load_2012.csv).
+The `growth` argument of `monthly_factors` and `build_neighbors` whose factors scale each neighbor region's load to the
+GenX case's demand month by month (`genx_factors`). `case_dir` is the GenX case's directory, and `neighbor_load` the
+path of neighbor_load_2012.csv, the regions' network load in 2012 weather (the weather year of GenX's demand).
 """
 struct GenXGrowth
     case_dir::String
@@ -271,28 +271,29 @@ end
     genx_factors(case_dir, neighbor_load)
 
 Monthly factors that scale each neighbor region's network load in 2012 weather to the GenX case's demand in the
-region's zones (`NEIGHBOR_ZONES`): columns region, month and factor (rounded to four decimals), with 12 rows for each
-region in the order of `NEIGHBOR_BUSES`. A region's factor in month m is GenX's demand summed over the month's hours
-over its network load summed over the same hours. In other weather years the factors scale the network load of that
-year, which keeps its variation with temperature.
+region's zone (`NEIGHBOR_ZONES`): columns region, month and factor (rounded to four decimals), with 12 rows for each
+region in the order of `NEIGHBOR_BUSES`. A region's factor in month m is the sum of GenX's demand over the month's
+hours divided by the sum of its network load over the same hours. In other weather years ACORN applies the same
+factors to that year's network load, so the load keeps the network's variation with temperature.
 
 `case_dir` is a GenX case whose system/Demand_data.csv has all 8760 hours of the year. `neighbor_load` is
 neighbor_load_2012.csv as NY-Energy-Transition/ny-load-model writes it: a datetime column (UTC, on the 2019 calendar),
-then each region's load in MW. A month's hours are the rows whose datetime falls in it, the hours ACORN applies the
-month's factor to, and row k of Demand_data.csv is taken as the hour of row k. Both sums then cover the same hours, so
-ACORN's neighbor load in 2012 weather equals GenX's demand in each month and over the year (to the factors' rounding).
+then each region's load in MW. A month's hours are the rows of `neighbor_load` whose datetime falls in it, which are
+the hours that ACORN applies the month's factor to. Row k of Demand_data.csv is taken as the hour of row k of
+`neighbor_load`. Both sums then cover the same hours, so ACORN's neighbor load in 2012 weather equals GenX's demand in
+each month and over the year (to the factors' rounding).
 
-GenX's demand is gross of distributed PV, which is a resource in the case (distributed_pv in renewable_config.csv), as
-it is in the fit of New York's load levels. It also includes the regions' EV charging, so a run with these factors
-should not add the neighbors' EV load on top.
+GenX's demand is gross of distributed PV, which the case has as a resource (distributed_generation, written to the
+run's renewable_config.csv as distributed_pv); New York's load levels are fitted to the same gross demand. GenX's
+demand also includes the regions' EV charging, so a run with these factors should not add the neighbors' EV load.
 
-Calendar. GenX's hours are local standard time and ACORN's UTC. GenX's US zones follow 2012's calendar (29 February
-kept, 31 December dropped) and ACORN's series 2019's, so matching rows moves the ends of each month by five hours and,
-from March on, by a day. Dating GenX's hours on 2012's calendar in local time instead would change a month's factor by
-1.5% at most (docs/design.md). GenX's IESO demand (zone 13) follows neither calendar: its hourly profile lines up with
-ACORN's IESO series five hours later, but its weekends fall where a year starting on a Saturday would put them, and
-its daily means follow the network's days of 2012 much less closely than the US zones' do. Its monthly energy is
-still GenX's.
+GenX's hours are local standard time and ACORN's UTC. GenX's US zones follow 2012's calendar (29 February kept, 31
+December dropped) and ACORN's series follow 2019's, so matching rows moves the ends of each month by five hours and,
+from March on, by a day. Dating GenX's hours by 2012's calendar in local time instead would change a month's factor
+by 1.5% at most (docs/design.md). GenX's IESO demand (zone 13) follows neither calendar: its hourly profile lines up
+with ACORN's IESO series five hours later, but its weekends fall where a year starting on a Saturday would put them,
+and its daily means follow the network's days of 2012 much less closely than the US zones' do. The factors still give
+ACORN's IESO load GenX's monthly energy, but GenX's IESO days do not correspond to 2012's.
 """
 function genx_factors(case_dir::AbstractString, neighbor_load::AbstractString)
     path = joinpath(case_dir, "system", "Demand_data.csv")

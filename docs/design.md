@@ -283,22 +283,28 @@ GenX left unchanged (StartCap = EndCap).
   factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
   series of its own. With `efs` the file has a region column, which ACORN reads from
   NY-Energy-Transition/ACORN.jl#48.
-- Neighbors' load from GenX's demand (decision of 2026-12-16): `--growth genx` scales each region's network load to
-  the GenX case's demand in its zone, month by month, and the network's variation between weather years rides on top.
-  factor_r(m) is GenX's demand in month m over the network load of 2012 in the same hours (`genx_factors`), so in 2012
-  weather the load equals GenX's demand in each month. It is the same basis as New York's, whose levels make its load in
-  2012 weather equal GenX's New York demand over the year: both are gross of distributed PV. With New York's factors,
-  ACORN's IESO load in 2012 weather was 151.6 TWh, against GenX's 219.0 TWh, so IESO's GenX portfolio, built for 219
-  TWh, had a large surplus in ACORN. GenX's demand runs 1.45-1.85 times IESO's network load by month, 1.23-1.46 times
-  ISONE's, 1.21-1.56 times PJM_East's and 1.13-1.27 times PJM_Rest's (Current_Policy_p3 and HighHydrogen_p3, whose
-  demand is the same). GenX's demand includes the regions' EV charging, so the neighbors' EV load is not added on top.
-  Calendar: the factors match row k of Demand_data.csv to row k of neighbor_load_2012.csv. GenX's hours are local
-  standard time and its US zones' weekends fall on 2012's calendar (29 February kept); dating its hours that way
-  instead would change a month's factor by 1.5% at most (0.4% on average). With each series' weekly pattern divided
-  out, the daily means of GenX's demand on 2012's calendar correlate with the network's 2012 days at 0.79 (ISONE),
-  0.81 (PJM_East) and 0.88 (PJM_Rest), but at 0.44 for IESO. GenX's IESO demand (zone 13) has its weekends where a
-  year starting on a Saturday (2011 or 2022) puts them, and its hourly profile correlates with ACORN's IESO series at
-  0.64 five hours later, against 0.11 in the same hour. Its monthly energy is GenX's; its days are not 2012's.
+- Neighbors' load from GenX's demand (decision of 2026-12-16): `--growth genx` scales each region's network load
+  (ny-load-model's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's demand in the region's zone,
+  month by month; other weather years keep the network's variation with temperature. factor_r(m) is GenX's demand in
+  month m over the network load in 2012 weather, both summed over the same hours (`genx_factors`), so in 2012 weather
+  the load equals GenX's demand in each month. New York's load is fitted to GenX's demand the same way, but over the
+  year: its levels make its load in 2012 weather equal GenX's New York demand. Since GenX's demand is gross of
+  distributed PV, New York's load and the neighbors' are both gross of it. With New York's factors, ACORN's IESO load
+  in 2012 weather was 151.6 TWh, against the 219.0 TWh that IESO's GenX portfolio was built for, so in ACORN the
+  portfolio had a large surplus and exported at its tie limits. GenX's demand is 1.45-1.85 times IESO's network load
+  by month, 1.23-1.46 times ISONE's, 1.21-1.56 times PJM_East's and 1.13-1.27 times PJM_Rest's (Current_Policy_p3 and
+  HighHydrogen_p3, whose demand is the same). GenX's demand includes the regions' EV charging, so the neighbors' EV
+  load is not added on top.
+
+  `genx_factors` takes row k of Demand_data.csv as the hour of row k of neighbor_load_2012.csv. GenX's hours are local
+  standard time and its US zones' weekends fall on 2012's calendar (29 February kept). Computing the factors with
+  GenX's hours dated by 2012's calendar in local time, instead of matched by row, would change a month's factor by
+  1.5% at most in any region (0.4% on average). With each series' weekly pattern divided out, the daily means of
+  GenX's demand on 2012's calendar correlate with the network's daily means in 2012 weather at 0.79 (ISONE), 0.81
+  (PJM_East) and 0.88 (PJM_Rest), but at 0.44 for IESO. GenX's IESO demand (zone 13) has its weekends where a year
+  starting on a Saturday (2011 or 2022) puts them, and its hour k correlates with ACORN's IESO series (UTC) at hour
+  k + 5 at 0.64, against 0.11 at hour k. The factors still give ACORN's IESO load GenX's monthly energy, but GenX's
+  IESO days do not correspond to 2012's.
 
 ## Port to Julia (2026-12-13)
 

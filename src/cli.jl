@@ -259,24 +259,24 @@ function cli_settings(; testing::Bool=false)
         "--load-dir"
             required = true
             help = "New York's load series (load_baseline_<year>.csv, load_resstock_<year>.csv, " *
-                   "load_comstock_<year>.csv), for the monthly factors"
+                   "load_comstock_<year>.csv), for the monthly factors (not used with --growth genx)"
         "--years"
             required = true
             help = "years of the load series for the monthly factors, as first-last or one year (e.g. 1982-2019 " *
-                   "or 1983)"
+                   "or 1983; not used with --growth genx)"
         "--bus-shares"
             help = "table of region, bus_id and share that replaces the tie-rating shares of the regions it lists"
         "--case"
             help = "GenX case directory, for the neighbor hydrogen units' heat rates (resources/Thermal.csv) and " *
                    "fuel price (system/Fuels_data.csv) and, with --growth genx, its demand (system/Demand_data.csv); " *
-                   "needed when --genx is an MGA table and the solution has hydrogen in a neighbor zone, or with " *
-                   "--growth genx"
+                   "needed when --genx is an MGA table and either the solution has hydrogen in a neighbor zone or " *
+                   "--growth is genx"
         "--growth"
             default = "ny"
             range_tester = in(("ny", "efs", "genx"))
             help = "the neighbors' monthly load factors: ny (New York's, for every region), efs (New York's growth " *
                    "scaled by each region's EFS growth relative to New York's; IESO keeps New York's) or genx (each " *
-                   "region's network load scaled to the GenX case's demand month by month)"
+                   "region's own, scaling its network load to the GenX case's demand month by month)"
         "--neighbor-load"
             help = "the neighbors' network load in 2012 weather (neighbor_load_2012.csv), for --growth genx"
         "--efs-dir"

@@ -405,6 +405,35 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test throws(() -> build(type_run; thermal="fuel"), ArgumentError, "thermal is \"units\" or \"type\"")
     end
 
+    @testset "storage units merged by bus" begin
+        fx9 = neighbor_fixture(scratch(); runs=["units", "bus"])
+        units_run, bus_run = fx9.runs
+        build(run; kw...) = redirect_stdout(() -> build_neighbors(fx9.table, run; load_dir=fx9.load_dir,
+                                                                    years=[2001], kw...), devnull)
+        build(units_run)
+        s = build(bus_run; storage="bus")
+        for f in ("loads.csv", "thermal_config.csv", "renewable_config.csv", "hydro_config.csv", "monthly_factors.csv")
+            @test read(joinpath(units_run, "config", "neighbors", f)) ==
+                  read(joinpath(bus_run, "config", "neighbors", f))
+        end
+        units, merged = nb_read(units_run, "storage_config.csv"), nb_read(bus_run, "storage_config.csv")
+        @test names(merged) == NB_COLUMNS["storage_config.csv"]
+        # batteries at PJM_East's two buses and IESO's two, and a battery and pumped storage at PJM_Rest's 134
+        @test nrow(units) == 6 && nrow(merged) == 5
+        @test merged.Name == ["IESO_storage_102", "IESO_storage_103", "PJM_East_storage_124", "PJM_East_storage_125",
+                              "PJM_Rest_storage_134"]
+        @test merged.Name == G.storage_unit_name.(merged.region, merged.bus_id)
+        for r in eachrow(merged)                                       # power and energy by bus kept
+            u = units[units.bus_id .== r.bus_id, :]
+            @test r.EndCap ≈ sum(u.EndCap) && r.EndEnergyCap ≈ sum(u.EndEnergyCap)
+            @test (r.zone, r.region, r.latitude, r.longitude) == (u.zone[1], u.region[1], u.latitude[1], u.longitude[1])
+        end
+        rest = nb_row(merged, "PJM_Rest_storage_134")                  # 300 MW for 4 h and 200 MW for 8 h
+        @test (rest.EndCap, rest.EndEnergyCap) == (500.0, 2800.0)
+        @test s.storage_mw[1] == round(Int, sum(units.EndCap))
+        @test throws(() -> build(bus_run; storage="plants"), ArgumentError, "storage is \"units\" or \"bus\"")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
@@ -450,5 +479,12 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test th.Name == ["ISONE_gas_cc_21", "ISONE_gas_cc_29", "ISONE_gas_cc_35", "IESO_nuclear_102",
                           "IESO_nuclear_103"]
         @test sum(th.Pmax) ≈ 1400
+
+        # --storage bus: one storage unit per bus, for the least-cost solution, which has storage
+        least_cost = ["neighbors", "--genx", fx3.table, "--run", run3, "--load-dir", fx3.load_dir, "--years", "2001"]
+        @test redirect_stdout(() -> G.run_command(vcat(least_cost, ["--storage", "bus"]); testing=true), devnull) == 0
+        @test nb_read(run3, "storage_config.csv").Name == ["IESO_storage_102", "IESO_storage_103",
+                                                           "PJM_East_storage_124", "PJM_East_storage_125",
+                                                           "PJM_Rest_storage_134"]
     end
 end

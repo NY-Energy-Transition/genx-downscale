@@ -37,6 +37,7 @@ include("transmission.jl")
 include("build.jl")
 include("series.jl")
 include("ties.jl")
+include("efs.jl")
 include("neighbors.jl")
 include("cli.jl")
 

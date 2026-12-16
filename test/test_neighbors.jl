@@ -40,7 +40,7 @@ const NB_COLUMNS = Dict(
                              "maxRampAgc", "maxRamp10", "maxRamp30", "maxRamp60", "HeatRateLM_1", "HeatRateLM_0",
                              "HeatRateLM_R2", "HeatRateQM_2", "HeatRateQM_1", "HeatRateQM_0", "HeatRateQM_R2",
                              "useQM", "fid", "bus_id", "HubDist", "starttime", "heat_rate", "COST_1", "region",
-                             "fuel_price_column"],
+                             "fuel_price_column", "floor_practice", "floor_engineering"],
     "renewable_config.csv" => ["Name", "bus_id", "zone", "latitude", "longitude", "Pmax", "region", "kind",
                                "technology"],
     "hydro_config.csv" => ["plant", "latitude", "longitude", "zone", "bus_id", "Name", "Pmax", "is_small", "region"],
@@ -153,6 +153,8 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         nuclear = nb_row(th, "IESO_Nuclear_1_103")                      # priced from the GenX case
         @test (nuclear.UnitType, nuclear.HeatRateLM_1, nuclear.Pmax) == ("Nuclear", 10.45, 250.0)
         @test nuclear.heat_rate == 10.45 && nuclear.COST_1 ≈ NB_NUCLEAR_COST
+        @test nuclear.floor_practice ≈ 0.6 && nuclear.floor_engineering ≈ 0.6    # IESO's 1,000 MW is within Bruce's
+        @test all(ismissing, th.floor_practice[th.FuelType .!= "Uranium"])
 
         rn = nb_read(run, "renewable_config.csv")
         @test Set(zip(rn.region, rn.kind, rn.technology)) ==

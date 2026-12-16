@@ -351,7 +351,8 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         same = DataFrame(region=["NY", "ISONE"], base_twh=1.0, other=0.1, res=0.05, com=0.02, ev=0.0)
         @test G.monthly_factors(fx7.load_dir, scaling, [2001]; growth=same).factor[1:12] ≈ ny
 
-        redirect_stdout(() -> build_neighbors(fx7.table, run7; load_dir=fx7.load_dir, years=[2001], growth), devnull)
+        redirect_stdout(() -> build_neighbors(fx7.table, run7; load_dir=fx7.load_dir, years=[2001], growth,
+                                              genx_case=fx7.case), devnull)
         written = nb_read(run7, "monthly_factors.csv")
         @test names(written) == ["region", "month", "factor"] && nrow(written) == 48
         @test written.factor == G.monthly_factors(fx7.load_dir, NB_SCALING, [2001]; growth).factor
@@ -378,8 +379,8 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                                         EndCap=getindex.(extra, 3), EndEnergyCap=last.(extra),
                                         var"case id"="results", Iter=0, MGA="Results")))
         units_run, default_run, type_run = fx8.runs
-        build(run; kw...) = redirect_stdout(() -> build_neighbors(table, run; load_dir=fx8.load_dir,
-                                                                    years=[2001], kw...), devnull)
+        build(run; kw...) = redirect_stdout(() -> build_neighbors(table, run; load_dir=fx8.load_dir, years=[2001],
+                                                                    genx_case=fx8.case, kw...), devnull)
         build(units_run; thermal="units")
         build(default_run)
         s = build(type_run; thermal="type")
@@ -418,7 +419,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         biomass = nb_row(merged, "ISONE_biomass_st_21")                # other fuels' steam units keep their type
         @test (biomass.UnitType, biomass.COST_1) == ("Steam Turbine", 35.0)
         nuclear = nb_row(merged, "IESO_nuclear_103")
-        @test (nuclear.UnitType, nuclear.COST_1, nuclear.Pmax) == ("Nuclear", 9.0, 250.0)
+        @test (nuclear.UnitType, nuclear.Pmax) == ("Nuclear", 250.0) && nuclear.COST_1 ≈ NB_NUCLEAR_COST
         @test ismissing(nuclear.fuel_price_column)
         @test nb_row(merged, "PJM_East_coal_st_124").fuel_price_column == "coal_NY"
         @test merged.Name == [G.type_unit_name(r.region, r.FuelType, r.UnitType, r.bus_id) for r in eachrow(merged)]
@@ -432,7 +433,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         fx9 = neighbor_fixture(scratch(); runs=["units", "bus"])
         units_run, bus_run = fx9.runs
         build(run; kw...) = redirect_stdout(() -> build_neighbors(fx9.table, run; load_dir=fx9.load_dir,
-                                                                    years=[2001], kw...), devnull)
+                                                                    years=[2001], genx_case=fx9.case, kw...), devnull)
         build(units_run)
         s = build(bus_run; storage="bus")
         for f in ("loads.csv", "thermal_config.csv", "renewable_config.csv", "hydro_config.csv", "monthly_factors.csv")
@@ -504,7 +505,8 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test sum(th.Pmax) ≈ 1400
 
         # --storage bus: one storage unit per bus, for the least-cost solution, which has storage
-        least_cost = ["neighbors", "--genx", fx3.table, "--run", run3, "--load-dir", fx3.load_dir, "--years", "2001"]
+        least_cost = ["neighbors", "--genx", fx3.table, "--run", run3, "--load-dir", fx3.load_dir, "--years", "2001",
+                      "--case", fx3.case]
         @test redirect_stdout(() -> G.run_command(vcat(least_cost, ["--storage", "bus"]); testing=true), devnull) == 0
         @test nb_read(run3, "storage_config.csv").Name == ["IESO_storage_102", "IESO_storage_103",
                                                            "PJM_East_storage_124", "PJM_East_storage_125",

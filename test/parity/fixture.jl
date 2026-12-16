@@ -213,6 +213,13 @@ function write_fixture(root::AbstractString, data::AbstractString)
     write_rows(joinpath(genx, "system", "Network.csv"),
                vcat(["Network_zones", "Network_Lines"], ["z$z" for z in zones],
                     ["Line_Max_Flow_MW", "transmission_path_name"]), net)
+    # the nuclear resources' fuel, heat rate and variable O&M, and the fuel's price, for nuclear_config.csv's COST_1
+    write_rows(joinpath(genx, "resources", "Thermal.csv"),
+               ["Resource", "Zone", "Fuel", "Heat_Rate_MMBTU_per_MWh", "Var_OM_Cost_per_MWh"],
+               ([r, z, "middle_atlantic_uranium", "10.45", occursin("moderate", r) ? "2.86" : "2.47"]
+                for (r, z, _, _) in CAPACITY if occursin("nuclear", r)))
+    write_rows(joinpath(genx, "system", "Fuels_data.csv"), ["Time_Index", "middle_atlantic_uranium"],
+               [[0, "0.0"], [1, "0.8"], [2, "0.84"]])
     write_rows(joinpath(genx, "system", "Demand_data.csv"), vcat(["Time_Index"], ["Demand_MW_z$z" for z in zones]),
                ([h + 1; [genx_demand(z, h) for z in zones]] for h in 0:8759))
     steps = [24 * d + hr for d in REP_DAYS for hr in 0:23]

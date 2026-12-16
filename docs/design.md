@@ -21,7 +21,7 @@ Terms used below:
 | File (`config/gen/`) | Columns ACORN uses | GenX class |
 |---|---|---|
 | `thermal_config.csv` | Name, bus_id, zone, FuelType, UnitType, Pmin, Pmax, maxRamp10, HeatRateLM_1, HeatRateLM_0 | natural_gas (`gas.py`) |
-| `nuclear_config.csv` | Name, bus_id, Pmin, Pmax, maxRamp10 | nuclear |
+| `nuclear_config.csv` | Name, bus_id, Pmin, Pmax, maxRamp10, COST_1 | nuclear |
 | `hydrogen_config.csv` | name, bus_id, zone, pmin, pmax, hydrogen_heat_rate, hydrogen_fuel_price | hydrogen |
 | `pumped_config.csv` | name, bus_id, zone, power_mw, energy_mwh | pumped_hydro |
 | `storage_config.csv` | Name, bus_id, zone, EndCap, EndEnergyCap (efficiency fixed at 0.92) | battery |
@@ -245,6 +245,22 @@ GenX left unchanged (StartCap = EndCap).
 - Existing nuclear units are retired oldest first, by Gold Book in-service date, to GenX's existing nuclear in the
   pool. New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
   `--nuclear-bus POOL=BUS` chooses another.
+- Nuclear's cost (decision of 2026-12-16; it replaces the last sentence of the neighbors' hydrogen item below, which
+  kept nuclear's fixed cost): each nuclear unit, in New York and in the neighbor regions, takes GenX's cost: the fuel
+  price, averaged over the hours of `Fuels_data.csv`, times the heat rate, plus variable O&M. The neighbors' nuclear
+  units also take their GenX resource's heat rate. In Current_Policy_p3 that is about $11.04/MWh for existing nuclear
+  and $11.43/MWh for new nuclear. ACORN had priced New York's nuclear at $1.10/MWh and neighbors.py the neighbors' at
+  $9/MWh, neither with a source. Biomass keeps its fixed cost.
+- Nuclear output floors (decision of 2026-12-16): New York's nuclear units and the neighbors' get `floor_practice`,
+  taken from how nuclear stations are run, and `floor_engineering`, set by reactor design, each a fraction of available
+  capacity; ACORN's `output_floor` key chooses one. New York does not get a floor of 1.0: as more wind and solar come
+  on, its plants may be run differently. New York, ISO-NE and PJM take the practice floor of Bruce (0.6), the Ontario
+  station that follows load, and as the engineering floor the European Utility Requirements' minimum for continuous
+  operation (0.5). Ontario's other stations, Darlington and Pickering, run at full power as baseload (practice 0.97),
+  and every CANDU unit has an engineering floor of 0.6, its poison-out limit. GenX lumps Ontario's 13,204 MW of nuclear
+  into one resource, so IESO takes Bruce's 6,300 MW (as IESO's Supply Overview lists it) at 0.6 and the rest at 0.97, a
+  practice floor of 0.79; new nuclear in Ontario is assumed to run as Darlington and Pickering do. The values and their
+  sources are in `src/data/nuclear_output_floors.csv` and `src/data/README.md`.
 - PJM ties (decision of 2026-12-14): the fixed limits are the columns `fixed_import_mw` and `fixed_export_mw` of
   `src/data/genx_tie_map.csv`, and `ties` holds each to the Source's static limit. `--fixed-cap` sets a Source's cap in
   both directions, in place of GenX's flows or the tie map's fixed limits.

@@ -146,3 +146,35 @@ function capacity_by_zone(capacity::AbstractDataFrame, cls::AbstractString; colu
     total = group_sum_dict(capacity.genx_zone[rows], capacity[rows, column])
     return Dict(z => Float64(get(total, z, 0.0)) for z in GENX_ZONE_NAMES)
 end
+
+"""
+    thermal_costs(case_dir, resources)
+
+The heat rate (MMBtu/MWh) and marginal cost (\$/MWh) of each resource in `resources`, named as in resources/Thermal.csv
+of the GenX case in `case_dir`: a Dict from each resource to (heat rate, cost). The heat rate is the resource's
+Heat_Rate_MMBTU_per_MWh, and the cost is that heat rate times the mean price of its Fuel over the hours of
+system/Fuels_data.csv, plus its Var_OM_Cost_per_MWh. The row with Time_Index 0 holds each fuel's CO2
+intensity rather than a price, and is skipped. It is an error if a resource is not in Thermal.csv or lacks a heat rate
+or variable O&M, or if its fuel has no price.
+"""
+function thermal_costs(case_dir::AbstractString, resources)
+    path = joinpath(case_dir, "resources", "Thermal.csv")
+    thermal = read_table(path)
+    fuels_path = joinpath(case_dir, "system", "Fuels_data.csv")
+    fuels = read_table(fuels_path)
+    hours = to_int_or_missing.(fuels.Time_Index) .!= 0
+    row = Dict(string(r) => i for (i, r) in enumerate(thermal.Resource))
+    out = Dict{String, Tuple{Float64, Float64}}()
+    for r in resources
+        i = get(row, r, nothing)
+        i === nothing && throw(ArgumentError("$path has no resource $r"))
+        fuel = string(thermal.Fuel[i])
+        fuel in names(fuels) || throw(ArgumentError("$fuels_path has no price for $r's fuel, $fuel"))
+        price = float_column(fuels[hours, fuel])
+        rate, vom = thermal.Heat_Rate_MMBTU_per_MWh[i], thermal.Var_OM_Cost_per_MWh[i]
+        (any(ismissing, price) || ismissing(rate) || ismissing(vom)) &&
+            throw(ArgumentError("$r lacks a heat rate or variable O&M in $path, or a price of $fuel in $fuels_path"))
+        out[r] = (Float64(rate), Float64(rate) * np_mean(price) + Float64(vom))
+    end
+    return out
+end

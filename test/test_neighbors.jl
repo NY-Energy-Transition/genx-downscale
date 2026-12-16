@@ -40,7 +40,7 @@ const NB_COLUMNS = Dict(
                              "maxRampAgc", "maxRamp10", "maxRamp30", "maxRamp60", "HeatRateLM_1", "HeatRateLM_0",
                              "HeatRateLM_R2", "HeatRateQM_2", "HeatRateQM_1", "HeatRateQM_0", "HeatRateQM_R2",
                              "useQM", "fid", "bus_id", "HubDist", "starttime", "heat_rate", "COST_1", "region",
-                             "fuel_price_column"],
+                             "fuel_price_column", "floor_practice", "floor_engineering"],
     "renewable_config.csv" => ["Name", "bus_id", "zone", "latitude", "longitude", "Pmax", "region", "kind",
                                "technology"],
     "hydro_config.csv" => ["plant", "latitude", "longitude", "zone", "bus_id", "Name", "Pmax", "is_small", "region"],
@@ -48,10 +48,11 @@ const NB_COLUMNS = Dict(
     "monthly_factors.csv" => ["month", "factor"])
 
 """
-Write the fixture under `root`: the combined table genx.csv, load series for 2001 and 2002 in load/, and a run for each
-name in `runs` (config/grid/ and simulation.json). In month m, each hour's baseline load is 200 MW in 2001 and 400 MW
-in 2002, ResStock 20 x m MW and ComStock 20 MW, so with NB_SCALING the factor is (240 + 10m) / 200 over 2001 alone and
-(680 + 20m) / 600 over both years.
+Write the fixture under `root`: the combined table genx.csv, a GenX case in case/ with IESO_Nuclear_1's heat rate,
+fuel and variable O&M (resources/Thermal.csv) and its fuel's price (system/Fuels_data.csv), load series for 2001 and
+2002 in load/, and a run for each name in `runs` (config/grid/ and simulation.json). In month m, each hour's baseline
+load is 200 MW in 2001 and 400 MW in 2002, ResStock 20 x m MW and ComStock 20 MW, so with NB_SCALING the factor is
+(240 + 10m) / 200 over 2001 alone and (680 + 20m) / 600 over both years.
 """
 function neighbor_fixture(root::AbstractString; runs=["run"])
     parts = DataFrame[]
@@ -63,6 +64,11 @@ function neighbor_fixture(root::AbstractString; runs=["run"])
     table = joinpath(root, "genx.csv")
     mkpath(root)
     CSV.write(table, vcat(parts...))
+    case = joinpath(root, "case")
+    mkpath(joinpath(case, "resources"))
+    mkpath(joinpath(case, "system"))
+    CSV.write(joinpath(case, "resources", "Thermal.csv"), nb_thermal())
+    CSV.write(joinpath(case, "system", "Fuels_data.csv"), nb_fuels())
 
     load_dir = joinpath(root, "load")
     mkpath(load_dir)
@@ -92,8 +98,17 @@ function neighbor_fixture(root::AbstractString; runs=["run"])
         write(joinpath(run, "simulation.json"), JSON.json(Dict("load_scaling" => NB_SCALING)))
         push!(run_dirs, run)
     end
-    return (; table, load_dir, runs=run_dirs)
+    return (; table, case, load_dir, runs=run_dirs)
 end
+
+# The case's thermal resources and fuel prices: IESO's nuclear costs 10.45 x 0.82 (the mean price) + 2.47 $/MWh.
+const NB_NUCLEAR_COST = 10.45 * 0.82 + 2.47
+nb_thermal(; resource=String[], zone=Int[], rate=Float64[]) =
+    DataFrame(Resource=vcat("IESO_Nuclear_1", resource), Zone=vcat(13, zone),
+              Fuel=vcat("middle_atlantic_uranium", fill("hydrogen", length(resource))),
+              Heat_Rate_MMBTU_per_MWh=vcat(10.45, rate), Var_OM_Cost_per_MWh=vcat(2.47, fill(0.0, length(resource))))
+nb_fuels(; hydrogen=nothing) = DataFrame(Time_Index=0:3, No_fuel=0.0, middle_atlantic_uranium=[0.0, 0.8, 0.82, 0.84],
+                                         hydrogen=something(hydrogen, [0.0, 29.26, 29.26, 29.26]))
 
 nb_read(run, file) = G.read_table(joinpath(run, "config", "neighbors", file))
 nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
@@ -110,8 +125,8 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
     end
 
     @testset "least-cost solution" begin
-        summary = redirect_stdout(() -> build_neighbors(fx.table, run; load_dir=fx.load_dir, years=2001:2002),
-                                  devnull)
+        summary = redirect_stdout(() -> build_neighbors(fx.table, run; load_dir=fx.load_dir, years=2001:2002,
+                                                        genx_case=fx.case), devnull)
         out = joinpath(run, "config", "neighbors")
         @test sort(readdir(out)) == sort(collect(keys(NB_COLUMNS)))
         for (file, columns) in NB_COLUMNS
@@ -135,8 +150,11 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test coal.Pmax ≈ 8000 / 9
         @test nb_row(th, "IESO_naturalgas_fframe_ct_moderate_0_102").fuel_price_column == "NG_A2E"
         @test all(ismissing, th.fuel_price_column[th.FuelType .== "Uranium"])     # written empty
-        nuclear = nb_row(th, "IESO_Nuclear_1_103")
-        @test (nuclear.UnitType, nuclear.COST_1, nuclear.Pmax) == ("Nuclear", 9.0, 250.0)
+        nuclear = nb_row(th, "IESO_Nuclear_1_103")                      # priced from the GenX case
+        @test (nuclear.UnitType, nuclear.HeatRateLM_1, nuclear.Pmax) == ("Nuclear", 10.45, 250.0)
+        @test nuclear.heat_rate == 10.45 && nuclear.COST_1 ≈ NB_NUCLEAR_COST
+        @test nuclear.floor_practice ≈ 0.6 && nuclear.floor_engineering ≈ 0.6    # IESO's 1,000 MW is within Bruce's
+        @test all(ismissing, th.floor_practice[th.FuelType .!= "Uranium"])
 
         rn = nb_read(run, "renewable_config.csv")
         @test Set(zip(rn.region, rn.kind, rn.technology)) ==
@@ -178,17 +196,25 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         fx2 = neighbor_fixture(scratch())
         run2 = only(fx2.runs)
         s = redirect_stdout(() -> build_neighbors(fx2.table, run2; mga="Min", iteration=1, load_dir=fx2.load_dir,
-                                                  years=[2001]), devnull)
+                                                  years=[2001], genx_case=fx2.case), devnull)
         @test (s.thermal_mw[1], s.hydro_mw[1], s.renewable_mw[1], s.skipped[1]) == (1400, 4000, 0, "")
         @test nb_read(run2, "monthly_factors.csv").factor == [round((240 + 10m) / 200; digits=4) for m in 1:12]
         # a portfolio with no hydro: the file holds an empty line, as neighbors.py wrote it
         redirect_stdout(() -> build_neighbors(fx2.table, run2; mga="Max", iteration=1, load_dir=fx2.load_dir,
-                                              years=2001:2002), devnull)
+                                              years=2001:2002, genx_case=fx2.case), devnull)
         @test read(joinpath(run2, "config", "neighbors", "hydro_config.csv"), String) == "\n"
         @test sum(nb_read(run2, "thermal_config.csv").Pmax) ≈ 2500
+        # nuclear needs the GenX case
+        @test throws(() -> build_neighbors(fx2.table, run2; mga="Max", iteration=1, load_dir=fx2.load_dir,
+                                           years=[2001]), ArgumentError,
+                     "has hydrogen or nuclear in the neighbor zones (IESO Nuclear_1): give the GenX case")
+        @test G.nuclear_costs(fx2.case, [("IESO", "Nuclear_1")])[("IESO", "Nuclear_1")][1] == 10.45
+        @test throws(() -> G.nuclear_costs(fx2.case, [("ISONE", "nuclear_1")]), ArgumentError,
+                     "has no resource for ISONE's nuclear_1")
         @test throws(() -> build_neighbors(fx2.table, run2; mga="Min", iteration=7, load_dir=fx2.load_dir,
                                            years=2001:2002), ArgumentError, "matches 0 solutions")
-        @test_throws Exception build_neighbors(fx2.table, run2; load_dir=fx2.load_dir, years=[2003])  # no series
+        @test_throws Exception build_neighbors(fx2.table, run2; load_dir=fx2.load_dir, years=[2003],
+                                               genx_case=fx2.case)                               # no series
     end
 
     @testset "regions: PJM_East and PJM_Rest, each with its buses and gas column" begin
@@ -201,8 +227,8 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         run4 = only(fx4.runs)
         busfile = joinpath(run4, "config", "grid", "bus_config.csv")
         write(busfile, replace(read(busfile, String), ",PJM_East" => ",PJM", ",PJM_Rest" => ",PJM"))
-        @test throws(() -> build_neighbors(fx4.table, run4; load_dir=fx4.load_dir, years=[2001]), ArgumentError,
-                     "bus 124's zone is PJM, not PJM_East")
+        @test throws(() -> build_neighbors(fx4.table, run4; load_dir=fx4.load_dir, years=[2001],
+                                           genx_case=fx4.case), ArgumentError, "bus 124's zone is PJM, not PJM_East")
     end
 
     @testset "bus shares from a table" begin
@@ -220,7 +246,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test s.share ≈ [0.2, 0.2, 0.6, 0.75, 0.25, 0.75, 0.25, 0.5, 0.3, 0.2]
 
         summary = redirect_stdout(() -> build_neighbors(fx5.table, run5; load_dir=fx5.load_dir, years=[2001],
-                                                        bus_shares=table), devnull)
+                                                        bus_shares=table, genx_case=fx5.case), devnull)
         @test G.read_table(joinpath(run5, "config", "neighbors", "loads.csv")).bus_id ==
               [21, 29, 35, 102, 103, 124, 125, 132, 134, 138]
         st = nb_read(run5, "storage_config.csv")
@@ -263,13 +289,12 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         mkpath(joinpath(case, "system"))
         mkpath(joinpath(case, "resources"))
         mkpath(joinpath(case, "results"))
-        fuels(price) = CSV.write(joinpath(case, "system", "Fuels_data.csv"),
-                                 DataFrame(Time_Index=0:3, No_fuel=0.0, hydrogen=vcat(0.0, price)))
+        fuels(price) = CSV.write(joinpath(case, "system", "Fuels_data.csv"), nb_fuels(; hydrogen=vcat(0.0, price)))
         fuels([29.26, 29.26, 29.26])
         CSV.write(joinpath(case, "resources", "Thermal.csv"),
-                  DataFrame(Resource=["NY_Z_A_hydrogen_fframe_ct_moderate_0", "IESO_hydrogen_fframe_ct_moderate_0",
-                                      "PJM_East_hydrogen_hframe_cc_retrofitngcc_moderate_0"],
-                            Zone=[2, 13, 10], Heat_Rate_MMBTU_per_MWh=[1.0, 9.72, 6.08]))
+                  nb_thermal(; resource=["NY_Z_A_hydrogen_fframe_ct_moderate_0", "IESO_hydrogen_fframe_ct_moderate_0",
+                                         "PJM_East_hydrogen_hframe_cc_retrofitngcc_moderate_0"],
+                             zone=[2, 13, 10], rate=[1.0, 9.72, 6.08]))
         CSV.write(joinpath(case, "results", "capacity.csv"),
                   DataFrame(Resource=first.(rows), Zone=getindex.(rows, 2), EndCap=getindex.(rows, 3),
                             EndEnergyCap=last.(rows)))
@@ -283,7 +308,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test ct.COST_1 ≈ 9.72 * 29.26 && ismissing(ct.fuel_price_column) && ct.Pmax ≈ 700 * 0.75
         cc = nb_row(th, "PJM_East_hydrogen_hframe_cc_retrofitngcc_moderate_0_124")
         @test (cc.UnitType, cc.heat_rate) == ("Combined Cycle", 6.08) && cc.COST_1 ≈ 6.08 * 29.26
-        @test nb_row(th, "IESO_Nuclear_1_103").COST_1 == 9.0                    # nuclear keeps its fixed cost
+        @test nb_row(th, "IESO_Nuclear_1_103").COST_1 ≈ NB_NUCLEAR_COST          # nuclear from the same case
 
         # a case directory as the table is its own case
         out = joinpath(run6, "config", "neighbors", "thermal_config.csv")
@@ -309,7 +334,7 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
         args = ["neighbors", "--genx", fx3.table, "--run", run3, "--mga", "Min", "--iter", "1", "--load-dir",
-                fx3.load_dir, "--years", "2001-2002"]
+                fx3.load_dir, "--years", "2001-2002", "--case", fx3.case]
         @test redirect_stdout(() -> G.run_command(args; testing=true), devnull) == 0
         @test sum(nb_read(run3, "thermal_config.csv").Pmax) ≈ 1400
         @test nb_read(run3, "monthly_factors.csv").factor == [round((680 + 20m) / 600; digits=4) for m in 1:12]

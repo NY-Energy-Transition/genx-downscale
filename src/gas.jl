@@ -18,9 +18,10 @@ end
     read_fleet(path=nothing; fuel_prices=nothing)
 
 The existing thermal fleet (default: the package's src/data/existing_thermal_fleet.csv), with zone and bus_id columns,
-unique names (a duplicated name gets _<PTID>), heat_rate = HeatRateLM_1, HeatRateLM_0 = 0, and COST_1 (\$/MWh) =
-HeatRateLM_1 x the mean weekly gas price of the unit's zone in `fuel_prices` (NaN for units on other fuels), or the
-heat rate without `fuel_prices`.
+unique names (a duplicated name gets _<PTID>), heat_rate = HeatRateLM_1, and COST_1 (\$/MWh) = HeatRateLM_1 x the mean
+weekly gas price of the unit's zone in `fuel_prices` (NaN for units on other fuels), or the heat rate without
+`fuel_prices`. HeatRateLM_0, the no-load term of the fitted heat-rate curve (MMBtu/h), is kept as the table gives it;
+38 of the default fleet's 227 are negative.
 """
 function read_fleet(path=nothing; fuel_prices=nothing)
     f = read_table(something(path, joinpath(DATA, "existing_thermal_fleet.csv")); types=Dict("Zone" => String))
@@ -32,7 +33,6 @@ function read_fleet(path=nothing; fuel_prices=nothing)
     f.Name = [counts[n] > 1 ? "$(n)_$(p)" : n for (n, p) in zip(f.Name, f.PTID)]
     allunique(f.Name) || error("unit names must be unique")
     f.heat_rate = f.HeatRateLM_1
-    f.HeatRateLM_0 = zeros(nrow(f))
     if fuel_prices !== nothing
         p = read_table(fuel_prices)
         price = Dict(c => np_mean(p[!, c]) for c in names(p) if c != "TimeStamp")
@@ -275,8 +275,8 @@ src/data/README.md).
 
 Fuel cost (COST_1, \$/MWh) = HeatRateLM_1 x the mean of the zone's weekly gas prices in `fuel_prices`, using
 nygrid2sienna's mapping from zone to price column; without `fuel_prices`, COST_1 is the heat rate.
-highest_cost_first and lowest_cost_first sort by it; ACORN's FULL_SIMULATION.jl does not read it. HeatRateLM_0 is set
-to 0, as nygrid2sienna does for its 2040 cases (38 of the 227 fitted no-load terms are negative).
+highest_cost_first and lowest_cost_first sort by it; ACORN's FULL_SIMULATION.jl does not read it. HeatRateLM_0 keeps
+the fleet's fitted no-load term (38 of the 227 are negative); nygrid2sienna sets it to 0 for its 2040 cases.
 
 Writes `out` (thermal_config.csv in ACORN's columns, kept units only), <out stem>_matching.csv (per pool: existing,
 target and kept MW, units retired and duplicated, kept MW per zone) and <out stem>_retired.csv (the retired gas units

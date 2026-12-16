@@ -102,6 +102,7 @@ a column that ACORN's `test_run` table, taken from nygrid2sienna, has.
 | `goldbook_2026_in_service.csv` | zone, PTID, station-unit name and in-service date of the 688 units in Table III-2 (III-2a and III-2b), written by `goldbook`; `gas` retires gas units in order of these dates by default | NYISO's 2026 Load & Capacity Data report (Gold Book, https://www.nyiso.com/load-capacity-data-report-gold-book-) |
 | `goldbook_ptid_aliases.csv` | PTIDs in `existing_thermal_fleet.csv` whose plants the 2026 Gold Book lists under other PTIDs, each mapped to the PTID of the plant's first unit | the 2026 Gold Book |
 | `existing_nuclear.csv` | the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2), with PTIDs added from `goldbook_2026_in_service.csv` (used by `siting`) | ACORN's `runs/test_run/config/gen/nuclear_config.csv`, commit f1d2d07 of NY-Energy-Transition/ACORN.jl |
+| `nuclear_output_floors.csv` | each region's nuclear output floors, as fractions of available capacity, by group of reactors (used by `build` and `neighbors`) | written for this package from IAEA, OECD-NEA, IESO, OPG and CNSC publications and the report on the 2003 blackout; `src/data/README.md` lists them |
 | `genx_tie_map.csv` | the GenX external lines that feed each ACORN interconnect Source or, for the PJM ties that GenX's network lacks (HTP, Linden VFT and Ramapo), the Source's fixed import and export limits (used by `ties`); check it before using another GenX network | written for this package from the least-cost solution of the inputs_p3 base study; the fixed limits follow Vivek Srikrishnan's decision of 2026-12-14 (`docs/design.md`) |
 | `genx_line_map.csv` | the ACORN interface or interconnect each GenX line's new capacity goes to, or, for CHPE and the line from PJM_East to PJM_Rest, the limit that GenX's existing plus new capacity sets (used by `build --transmission`); check it before using another GenX network | written for this package from the inputs_p3 base study's `Network.csv` |
 | `interface_limits_2030.csv` | nygrid2sienna's 2030 interface limits in ACORN's columns, with ACORN's K-J branch as `IF_13` (±175 MW) and its interface between PJM_East and PJM_Rest as `IF_14` (GenX's existing ±9,980 MW); `build --transmission` adds GenX's builds to them | `Data/clcpa2040/config/interfaceflow_limits_2030.csv` of nygrid2sienna, commit cbf9ca0 (BSD 3-Clause) |
@@ -180,6 +181,21 @@ julia --project=. -m GenXTools ties --genx <GenX case dir> --run <ACORN.jl>/runs
     --out-dir <ACORN.jl>/runs/<run>/time_series
 ```
 
+`build` gives each nuclear unit in `nuclear_config.csv` a marginal cost, `COST_1` in $/MWh, from GenX's costs for the
+nuclear resources it stands for: the resource's heat rate in `resources/Thermal.csv` times its fuel's price, averaged
+over the hours of the case's `system/Fuels_data.csv`, plus its variable O&M. In the inputs_p3 base study uranium costs
+0.82 $/MMBtu in every hour and every nuclear resource has a heat rate of 10.45 MMBtu/MWh; with variable O&M of
+2.47 $/MWh for existing nuclear and 2.86 $/MWh for new nuclear, existing nuclear costs about 11.04 $/MWh and new
+nuclear about 11.43 $/MWh. The case is `--case <GenX case dir>`, or `--genx` when that is a case directory.
+
+Each nuclear unit also gets two output floors, as fractions of its available capacity, for ACORN's `output_floor` key in
+`simulation.json` (`practice`, `engineering` or `none`): `floor_practice`, taken from how nuclear stations are run, and
+`floor_engineering`, set by reactor design. New York's units, and the neighbors' in ISO-NE and PJM, take 0.6 (as Bruce,
+Ontario's load-following station, runs) and 0.5 (the European Utility Requirements' minimum for continuous operation).
+Ontario's take 0.6 for engineering (the CANDU poison-out limit), and for practice the mean of Bruce's 0.6 and the other
+stations' 0.97 weighted by capacity, about 0.79 in the inputs_p3 base study. `src/data/nuclear_output_floors.csv` holds
+the values, and `src/data/README.md` gives their sources.
+
 `build` copies the reference run's `simulation.json` into the new run if it has none. Set three keys in it before
 running:
 - `"sim_years"` to the year given to `series` and `ties` (1983 above), since they write series for that year only;
@@ -249,8 +265,9 @@ capacity factors (`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`, `neig
 
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
-(`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. A solution with hydrogen in a neighbor zone
-therefore needs `--case <GenX case dir>` when `--genx` is an MGA table.
+(`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. The regions' nuclear units are priced as `build`
+prices New York's, and take their region's output floors (see above). A solution with hydrogen or nuclear in a neighbor
+zone therefore needs `--case <GenX case dir>` when `--genx` is an MGA table.
 
 To replace only a run's gas fleet, run `gas` on its own; it writes `thermal_config.csv` and its two reports. Each
 command's `--help` (`build`, `gas`, `series`, `ties`, `neighbors`, `goldbook`) lists its options and names the function
@@ -285,13 +302,13 @@ Two sets of checks back this up:
 - `Pkg.test()` runs seven cases, in eleven commands, on a small synthetic GenX case and reference run
   (`test/parity/fixture.jl` and `cases.txt`), including random retirement, split combined zones, anchor siting, plant
   heat rates and fixed tie caps. They write 69 files and 10 links. Each file has the SHA-256 of the Python version's
-  file, apart from the 22 that gas retirement changes (below), and each link the same target
+  file, apart from the files that the departures below change, and each link the same target
   (`test/parity/python/manifest.txt`, written by `test/parity/record_python.sh`, which also copies the outputs under
   64 kB into `test/parity/python/`, to show what differs when a test fails).
 - `test/parity/genx_lc.sh` builds the genx_lc run (the least-cost Current Policy solution with its CPA table, weather
   year 1983) as ny-energy-transition's `workflow/build_run.sh` does, and `test/parity/compare.jl` compares it file by
-  file with a Python build. All 37 files and links are identical, apart from the five that gas retirement changes
-  (below): the 15 files of `config/gen/`, 6 of `config/grid/` and 4 of `config/load/`, `simulation.json`, the wind,
+  file with a Python build. All 37 files and links are identical, apart from the files that the departures below
+  change: the 15 files of `config/gen/`, 6 of `config/grid/` and 4 of `config/load/`, `simulation.json`, the wind,
   solar, tie-limit, tie-limit summary, day-map and borrowed-series files in `time_series/`, and the run's five links
   to hydro and load series (two in ACORN.jl, three from ny-load-model). `genx_lc.sh` takes, in order, an ACORN.jl
   checkout, ny-energy-transition's `runs/genx_lc/simulation.json`, the GenX case directory, the CPA table,
@@ -306,6 +323,14 @@ Both checks build with `--offshore-sites none`, because the Python version had n
 over each pool's buses like the other wind. They run `ties` with `--tie-map test/parity/genx_tie_map_python.csv`, the
 Python version's tie map, which caps HTP and Linden VFT at 0 and splits the PJM_Rest lines over three PJM Sources,
 Ramapo's included.
+
+Two files depart from the Python version on purpose. `thermal_config.csv` keeps the fleet's fitted no-load terms
+(`HeatRateLM_0`), which the Python version set to 0, and `nuclear_config.csv` has `COST_1`, `floor_practice` and
+`floor_engineering` columns, which the Python version did not write. The parity manifest and the copies in
+`test/parity/python/` hold the Julia version's six `thermal_config.csv` files and two `nuclear_config.csv` files, with
+those columns, and `genx_lc.sh` reports `config/gen/thermal_config.csv` and `config/gen/nuclear_config.csv` as
+different. The fixture's GenX case has the `resources/Thermal.csv` and `system/Fuels_data.csv` that `build` reads for
+the nuclear costs.
 
 Gas retirement differs from the Python version's (decision of 2026-12-16 in `docs/design.md`): a unit is retired
 only if retiring it brings its pool closer to GenX's gas capacity, where the Python version retired units until the
@@ -347,6 +372,7 @@ There is no documentation site. The code is in `src/`:
 | `build.jl` | `build_run` | a run's `config/gen/`: every generator and storage file, `sites.csv` and `capacity_check.csv` |
 | `gas.jl` | `build_gas`, `match_gas` | `config/gen/thermal_config.csv`, with a matching report and a list of retired units |
 | `siting.jl` | `nuclear`, `hydrogen`, `storage`, `wind_solar`, ... | (rules) nuclear, hydrogen, pumped hydro, storage, wind, utility and distributed solar, hydro |
+| `floors.jl` | `nuclear_floors` | (reader) a region's nuclear output floors, from `src/data/nuclear_output_floors.csv` |
 | `cpa.jl` | `read_cpas` | (reader) CPAs in New York for one GenX solution, scaled to each cluster's capacity |
 | `buses.jl` | `read_buses`, `nearest` | (reader) a run's NY buses with baseline load; nearest bus and proportional splits |
 | `series.jl` | `borrow_series` | stand-in `wind_<year>.csv` and `solar_<year>.csv` for a new run, copied from the nearest reference units |

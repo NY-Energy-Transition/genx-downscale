@@ -232,6 +232,12 @@ GenX left unchanged (StartCap = EndCap).
   where gas retires; decision 2 of 2026-12-07 sampled only where no gas retires. Every hydrogen unit has a heat rate
   of 6.08 MMBtu/MWh (decision of 2026-12-08), or, with `--hydrogen-heat-rate plant`, the capacity-weighted heat rate
   of the matched units.
+- Gas retirement (decision of 2026-12-16): gas units are still retired whole and in order (oldest first by default),
+  but a unit is retired only if retiring it brings its pool's gas capacity closer to GenX's; otherwise it stays, and the
+  next unit is considered. gas.py retired units in order until the retired capacity covered the excess, so the last unit
+  retired could take the pool below GenX's capacity by up to its size. In the least-cost case, J now keeps 3 MW more
+  than GenX's 3,815 MW, where it had 352 MW less (decision 2 of 2026-12-08), and K 21 MW more, where it had 39 MW less.
+  Where GenX has more gas than a pool's units, units are still duplicated until the shortfall is covered.
 - `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
   bus, and hydrogen at the buses of its matched gas units, in proportion to their capacity, or split by zone load
   where the units lie outside the pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat

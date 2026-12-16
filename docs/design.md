@@ -283,13 +283,15 @@ GenX left unchanged (StartCap = EndCap).
   factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
   series of its own. With `efs` the file has a region column, which ACORN reads from
   NY-Energy-Transition/ACORN.jl#48.
-- Neighbors' thermal units by fuel (decision of 2026-12-16): the neighbors' thermal units can be merged into one
-  representative unit per fuel at each bus (`thermal = "fuel"`), for an approximate merit order and a smaller model;
-  exact dispatch of the neighbors' fleets is not needed. Pmax and the ramps are summed, and the heat rates and COST_1,
-  the columns ACORN prices a unit by, are averaged weighted by Pmax. Each fuel has one fuel price column in a region,
-  so the merged unit keeps it. The merged unit takes the UnitType of its largest capacity, one of the prime movers
-  ACORN maps. For the least-cost solution, 98 units become 39; the gas heat rate is 7.24 MMBtu/MWh in ISONE, 7.17 in
-  PJM_East, 8.42 in PJM_Rest and 10.5 in IESO. `units`, one unit per technology and bus, stays the default.
+- Neighbors' thermal units by fuel and unit type (decision of 2026-12-16): the neighbors' thermal units can be merged
+  into one representative unit per fuel and UnitType at each bus (`thermal = "type"`), for an approximate merit order
+  and a smaller model; exact dispatch of the neighbors' fleets is not needed. Gas combined cycles and combustion
+  turbines stay apart because they peak differently, and the rule has no special cases, so PJM's gas steam units are
+  a third gas unit. Pmax and the ramps are summed, and the heat rates and COST_1, the columns ACORN prices a unit by,
+  are averaged weighted by Pmax. Each fuel has one fuel price column in a region, so the merged unit keeps it. For the
+  least-cost solution, 98 units become 55; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
+  turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02, 26,750 MW at 10.4 and, for steam, 2,989 MW at
+  10.5. `units`, one unit per technology and bus, stays the default.
 
 ## Port to Julia (2026-12-13)
 

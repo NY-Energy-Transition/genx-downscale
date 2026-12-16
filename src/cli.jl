@@ -290,9 +290,9 @@ function cli_settings(; testing::Bool=false)
             help = "EFS model year whose growth from 2018 is taken, for --growth efs"
         "--thermal"
             default = "units"
-            range_tester = in(("units", "fuel"))
-            help = "the neighbors' thermal units: units (one per technology and bus) or fuel (one per fuel and bus, " *
-                   "with summed capacity and capacity-weighted heat rates and costs)"
+            range_tester = in(("units", "type"))
+            help = "the neighbors' thermal units: units (one per technology and bus) or type (one per fuel and unit " *
+                   "type at each bus, with summed capacity and capacity-weighted heat rates and costs)"
     end
     return s
 end

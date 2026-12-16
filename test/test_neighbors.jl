@@ -119,7 +119,7 @@ Write a GenX case with system/Demand_data.csv and the network load neighbor_load
 GenX demand that load times (k + m) / 10, where k is the region's position in `NEIGHBOR_BUSES`; New York's zone 2
 and Hydro-Quebec's zone 12 hold other demand. `hours` rows of demand are written.
 """
-function genx_demand_fixture(root::AbstractString; hours=8760)
+function genx_demand_fixture(root::AbstractString; hours=8760, case=joinpath(root, "genx_case"))
     stamps = [DateTime(2019, 1, 1) + Hour(k - 1) for k in 1:8760]
     month, hour = Dates.month.(stamps), Dates.hour.(stamps)
     load = DataFrame(datetime=Dates.format.(stamps, "yyyy-mm-dd HH:MM:SS"))
@@ -130,7 +130,6 @@ function genx_demand_fixture(root::AbstractString; hours=8760)
         load[!, region] = network
         demand[!, "Demand_MW_z$(zone[region])"] = (network .* (k .+ month) ./ 10)[1:hours]
     end
-    case = joinpath(root, "genx_case")
     mkpath(joinpath(case, "system"))
     CSV.write(joinpath(case, "system", "Demand_data.csv"), demand)
     path = joinpath(root, "neighbor_load_2012.csv")
@@ -416,7 +415,8 @@ end
         # monthly_factors and build_neighbors take it as growth, without New York's load series
         growth = G.GenXGrowth(gx.case, gx.load)
         @test G.monthly_factors(joinpath(dirname(run8), "absent"), NB_SCALING, Int[]; growth) == f
-        redirect_stdout(() -> build_neighbors(fx8.table, run8; load_dir=fx8.load_dir, years=[2001], growth), devnull)
+        redirect_stdout(() -> build_neighbors(fx8.table, run8; load_dir=fx8.load_dir, years=[2001], growth,
+                                              genx_case=fx8.case), devnull)
         written = nb_read(run8, "monthly_factors.csv")
         @test names(written) == ["region", "month", "factor"] && written.factor == f.factor
 
@@ -565,14 +565,14 @@ end
                                          testing=true), ArgumentError, "has no year 2030")
 
         # --growth genx reads the case's demand (--case) and the network load of 2012 (--neighbor-load)
-        gx = genx_demand_fixture(dirname(run3))
-        @test throws(() -> G.run_command(vcat(args, ["--growth", "genx", "--neighbor-load", gx.load]); testing=true),
+        gx = genx_demand_fixture(dirname(run3); case=fx3.case)            # the case that also prices the nuclear
+        nocase = args[1:end-2]                                              # args without --case
+        @test throws(() -> G.run_command(vcat(nocase, ["--growth", "genx", "--neighbor-load", gx.load]); testing=true),
                      ArgumentError, "--growth genx needs the GenX case")
-        @test throws(() -> G.run_command(vcat(args, ["--growth", "genx", "--case", gx.case]); testing=true),
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "genx"]); testing=true),
                      ArgumentError, "--growth genx needs --neighbor-load")
-        @test redirect_stdout(() -> G.run_command(vcat(args, ["--growth", "genx", "--case", gx.case,
-                                                              "--neighbor-load", gx.load]); testing=true),
-                              devnull) == 0
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--growth", "genx", "--neighbor-load", gx.load]);
+                                                  testing=true), devnull) == 0
         @test nb_read(run3, "monthly_factors.csv").factor == G.genx_factors(gx.case, gx.load).factor
 
         # --thermal type: one unit per region, bus, fuel and unit type
@@ -591,10 +591,9 @@ end
                                                            "PJM_Rest_storage_134"]
 
         # --growth genx with the merged thermal and storage units
-        @test redirect_stdout(() -> G.run_command(vcat(least_cost, ["--growth", "genx", "--case", gx.case,
-                                                                   "--neighbor-load", gx.load, "--thermal", "type",
-                                                                   "--storage", "bus"]); testing=true),
-                              devnull) == 0
+        @test redirect_stdout(() -> G.run_command(vcat(least_cost, ["--growth", "genx", "--neighbor-load", gx.load,
+                                                                   "--thermal", "type", "--storage", "bus"]);
+                                                  testing=true), devnull) == 0
         @test nb_read(run3, "monthly_factors.csv").factor == G.genx_factors(gx.case, gx.load).factor
         @test "ISONE_gas_cc_35" in nb_read(run3, "thermal_config.csv").Name
         @test nb_read(run3, "storage_config.csv").Name == G.storage_unit_name.(

@@ -268,13 +268,17 @@ function cli_settings(; testing::Bool=false)
             help = "table of region, bus_id and share that replaces the tie-rating shares of the regions it lists"
         "--case"
             help = "GenX case directory, for the neighbor hydrogen units' heat rates (resources/Thermal.csv) and " *
-                   "fuel price (system/Fuels_data.csv); needed when --genx is an MGA table and the solution has " *
-                   "hydrogen in a neighbor zone"
+                   "fuel price (system/Fuels_data.csv) and, with --growth genx, its demand (system/Demand_data.csv); " *
+                   "needed when --genx is an MGA table and the solution has hydrogen in a neighbor zone, or with " *
+                   "--growth genx"
         "--growth"
             default = "ny"
-            range_tester = in(("ny", "efs"))
-            help = "the neighbors' monthly load factors: ny (New York's, for every region) or efs (New York's growth " *
-                   "scaled by each region's EFS growth relative to New York's; IESO keeps New York's)"
+            range_tester = in(("ny", "efs", "genx"))
+            help = "the neighbors' monthly load factors: ny (New York's, for every region), efs (New York's growth " *
+                   "scaled by each region's EFS growth relative to New York's; IESO keeps New York's) or genx (each " *
+                   "region's network load scaled to the GenX case's demand month by month)"
+        "--neighbor-load"
+            help = "the neighbors' network load in 2012 weather (neighbor_load_2012.csv), for --growth genx"
         "--efs-dir"
             help = "EFS profiles by state (efs_<electrification>_<technology>_<state>.csv, as ny-load-model's " *
                    "download_efs writes them), for --growth efs"
@@ -325,6 +329,12 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
         if a["growth"] == "efs"
             a["efs-dir"] === nothing && throw(ArgumentError("--growth efs needs --efs-dir"))
             growth = efs_growth(a["efs-dir"], a["efs-electrification"], a["efs-technology"], a["efs-year"])
+        elseif a["growth"] == "genx"
+            case = something(a["case"], isdir(a["genx"]) ? a["genx"] : nothing, Some(nothing))
+            case === nothing && throw(ArgumentError("--growth genx needs the GenX case, for its demand: --case, or " *
+                                                    "--genx as a case directory"))
+            a["neighbor-load"] === nothing && throw(ArgumentError("--growth genx needs --neighbor-load"))
+            growth = GenXGrowth(case, a["neighbor-load"])
         end
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
                         load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"],

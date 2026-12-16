@@ -248,8 +248,14 @@ region's factors scale New York's growth in other load, ResStock and ComStock by
 scenario relative to New York's (`--efs-electrification`, `--efs-technology` and `--efs-year`; High, Moderate and
 2040 by default), and the file has columns region, month and factor. `--efs-dir` holds the scenario's profiles of New
 York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as NY-Energy-Transition/ny-load-model's
-`download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. ACORN reads the region column
-from NY-Energy-Transition/ACORN.jl#48 on; earlier versions need the default.
+`download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. With `genx`, each region's
+factors scale its network load to the GenX case's demand month by month, so that in 2012 weather the load in each
+month equals GenX's demand in the region's zone; other weather years keep the network's variation with temperature.
+It needs the case (`--case`, or `--genx` as a case directory), whose `system/Demand_data.csv` must have all 8760 hours,
+and the network load in 2012 weather (`--neighbor-load <neighbor_load_2012.csv>`). GenX's demand is gross of
+distributed PV and includes the regions' EV charging, so a run with these factors should not add the neighbors' EV
+load. The file again has columns region, month and factor. ACORN reads the region column from
+NY-Energy-Transition/ACORN.jl#48 on; earlier versions need the default.
 
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price

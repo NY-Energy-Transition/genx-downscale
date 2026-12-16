@@ -98,6 +98,31 @@ end
 nb_read(run, file) = G.read_table(joinpath(run, "config", "neighbors", file))
 nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
 
+"""
+Write a GenX case with system/Demand_data.csv and the network load neighbor_load_2012.csv under `root`, and return
+(case, load). Each region's network load in an hour of month m is base x (1 + h / 24) for the hour of day h, and its
+GenX demand that load times (k + m) / 10, where k is the region's position in `NEIGHBOR_BUSES`; New York's zone 2
+and Hydro-Quebec's zone 12 hold other demand. `hours` rows of demand are written.
+"""
+function genx_demand_fixture(root::AbstractString; hours=8760)
+    stamps = [DateTime(2019, 1, 1) + Hour(k - 1) for k in 1:8760]
+    month, hour = Dates.month.(stamps), Dates.hour.(stamps)
+    load = DataFrame(datetime=Dates.format.(stamps, "yyyy-mm-dd HH:MM:SS"))
+    demand = DataFrame(Time_Index=1:hours, Demand_MW_z2=fill(5000.0, hours), Demand_MW_z12=fill(0.0, hours))
+    zone = Dict(r => z for (z, r) in G.NEIGHBOR_ZONES)
+    for (k, (region, _)) in enumerate(G.NEIGHBOR_BUSES)
+        network = 1000.0k .* (1 .+ hour ./ 24)
+        load[!, region] = network
+        demand[!, "Demand_MW_z$(zone[region])"] = (network .* (k .+ month) ./ 10)[1:hours]
+    end
+    case = joinpath(root, "genx_case")
+    mkpath(joinpath(case, "system"))
+    CSV.write(joinpath(case, "system", "Demand_data.csv"), demand)
+    path = joinpath(root, "neighbor_load_2012.csv")
+    CSV.write(path, load)
+    return (; case, load=path)
+end
+
 @testset "neighbors" begin
     fx = neighbor_fixture(scratch())
     run = only(fx.runs)
@@ -343,6 +368,46 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
                                    ev=0.0)), ArgumentError, "ISONE's monthly factors from EFS are not all positive")
     end
 
+    @testset "growth to GenX's demand" begin
+        fx8 = neighbor_fixture(scratch())
+        run8 = only(fx8.runs)
+        gx = genx_demand_fixture(dirname(run8))
+        f = G.genx_factors(gx.case, gx.load)
+        @test names(f) == ["region", "month", "factor"]
+        @test f.region == repeat(first.(G.NEIGHBOR_BUSES); inner=12) && f.month == repeat(1:12, 4)
+        for (k, (region, _)) in enumerate(G.NEIGHBOR_BUSES)
+            @test f.factor[f.region .== region] ≈ [(k + m) / 10 for m in 1:12]
+        end
+        # the scaled load of 2012 adds up to GenX's demand, in each month and over the year
+        load = G.read_table(gx.load; types=Dict("datetime" => String))
+        demand = G.read_table(joinpath(gx.case, "system", "Demand_data.csv"))
+        month = [Dates.month(Date(s[1:10])) for s in load.datetime]
+        isone = Dict(r.month => r.factor for r in eachrow(f[f.region .== "ISONE", :]))
+        scaled = load.ISONE .* [isone[m] for m in month]
+        @test sum(scaled) ≈ sum(demand.Demand_MW_z1)
+        @test all(sum(scaled[month .== m]) ≈ sum(demand.Demand_MW_z1[month .== m]) for m in 1:12)
+
+        # monthly_factors and build_neighbors take it as growth, without New York's load series
+        growth = G.GenXGrowth(gx.case, gx.load)
+        @test G.monthly_factors(joinpath(dirname(run8), "absent"), NB_SCALING, Int[]; growth) == f
+        redirect_stdout(() -> build_neighbors(fx8.table, run8; load_dir=fx8.load_dir, years=[2001], growth), devnull)
+        written = nb_read(run8, "monthly_factors.csv")
+        @test names(written) == ["region", "month", "factor"] && written.factor == f.factor
+
+        # a case with representative periods, a missing zone or region, and demand of 0
+        short = genx_demand_fixture(mktempdir(); hours=8736)
+        @test throws(() -> G.genx_factors(short.case, gx.load), ArgumentError, "has 8736 hours, not 8760")
+        path = joinpath(gx.case, "system", "Demand_data.csv")
+        CSV.write(path, select(demand, Not("Demand_MW_z13")))
+        @test throws(() -> G.genx_factors(gx.case, gx.load), ArgumentError, "no column Demand_MW_z13, IESO's demand")
+        CSV.write(path, transform(demand, "Demand_MW_z10" => (x -> 0.0 .* x) => "Demand_MW_z10"))
+        @test throws(() -> G.genx_factors(gx.case, gx.load), ArgumentError,
+                     "PJM_East's monthly factors from GenX's demand are not all positive")
+        CSV.write(path, demand)
+        CSV.write(gx.load, select(load, Not("PJM_Rest")))
+        @test throws(() -> G.genx_factors(gx.case, gx.load), ArgumentError, "has no column PJM_Rest")
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)
@@ -381,5 +446,16 @@ nb_row(df, name) = df[only(findall(==(name), df.Name)), :]
         @test f.factor[f.region .== "ISONE"] != f.factor[f.region .== "PJM_East"]
         @test throws(() -> G.run_command(vcat(args, ["--growth", "efs", "--efs-dir", efs, "--efs-year", "2030"]);
                                          testing=true), ArgumentError, "has no year 2030")
+
+        # --growth genx reads the case's demand (--case) and the network load of 2012 (--neighbor-load)
+        gx = genx_demand_fixture(dirname(run3))
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "genx", "--neighbor-load", gx.load]); testing=true),
+                     ArgumentError, "--growth genx needs the GenX case")
+        @test throws(() -> G.run_command(vcat(args, ["--growth", "genx", "--case", gx.case]); testing=true),
+                     ArgumentError, "--growth genx needs --neighbor-load")
+        @test redirect_stdout(() -> G.run_command(vcat(args, ["--growth", "genx", "--case", gx.case,
+                                                              "--neighbor-load", gx.load]); testing=true),
+                              devnull) == 0
+        @test nb_read(run3, "monthly_factors.csv").factor == G.genx_factors(gx.case, gx.load).factor
     end
 end

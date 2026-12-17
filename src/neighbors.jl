@@ -41,7 +41,7 @@ const NEIGHBOR_THERMAL = [
     (r"hydrogen_.*_cc", ("Combined Cycle", "Hydrogen", nothing, nothing, nothing)),
 ]
 """The labels of thermal FuelTypes and UnitTypes in the names of the units that `merge_thermal` writes, such as
-ISONE_gas_cc_21."""
+ISONE_gas_cc_21. A FuelType's label is also its kind of resource for capacity credits (`neighbor_kind`)."""
 const NEIGHBOR_FUEL_LABEL = Dict("Natural Gas" => "gas", "Coal" => "coal", "Uranium" => "nuclear",
                                  "Biomass" => "biomass", "Hydrogen" => "hydrogen")
 const NEIGHBOR_TYPE_LABEL = Dict("Combined Cycle" => "cc", "Combined Cycle CCS" => "cc_ccs",
@@ -69,6 +69,166 @@ function first_match(technology::AbstractString, table)
         occursin(pattern, technology) && return value
     end
     return nothing
+end
+
+"""The kinds of resource that `neighbor_kind` gives, for capacity credits (`FirmCapacity`)."""
+const NEIGHBOR_KINDS = Tuple(sort([collect(values(NEIGHBOR_FUEL_LABEL)); ["wind", "solar", "hydro", "storage"]]))
+
+"""
+    neighbor_kind(technology)
+
+The kind of a neighbor technology for capacity credits (`FirmCapacity`): "nuclear", "gas", "hydrogen", "biomass" or
+"coal" for a thermal technology (by its FuelType in `NEIGHBOR_THERMAL`), "wind" or "solar" (`NEIGHBOR_RENEWABLE`;
+distributed PV is solar), "hydro" (`NEIGHBOR_HYDRO`) or "storage" (`NEIGHBOR_STORAGE`, pumped storage included),
+matched in the order `build_neighbors` matches them; `nothing` for a technology that `build_neighbors` leaves out.
+"""
+function neighbor_kind(technology::AbstractString)
+    t = first_match(technology, NEIGHBOR_THERMAL)
+    t === nothing || return NEIGHBOR_FUEL_LABEL[t[2]]
+    r = first_match(technology, NEIGHBOR_RENEWABLE)
+    r === nothing || return endswith(r, "wind") ? "wind" : "solar"
+    occursin(NEIGHBOR_HYDRO, technology) && return "hydro"
+    occursin(NEIGHBOR_STORAGE, technology) && return "storage"
+    return nothing
+end
+
+"""The FuelType of the combustion turbines that `build_neighbors` adds for each fuel of `FirmCapacity`."""
+const ADDED_FUEL_TYPE = Dict("gas" => "Natural Gas", "hydrogen" => "Hydrogen", "rng" => "rng")
+"""The heat rate (MMBtu/MWh) of the added combustion turbines: `NEIGHBOR_THERMAL`'s for a new F-frame gas turbine."""
+const ADDED_HEAT_RATE = first_match("naturalgas_fframe_ct", NEIGHBOR_THERMAL)[3]
+
+"""The name of a combustion turbine that `build_neighbors` adds to a region at bus `bus` to meet its `FirmCapacity`,
+such as IESO_added_gas_ct_102."""
+added_unit_name(region, fuel, bus) = "$(region)_added_$(fuel)_ct_$(bus)"
+
+"""A row of thermal_config.csv for a neighbor's unit of `P` MW at bus `bus`, with heat rate `rate` (MMBtu/MWh),
+constant cost `cost` (\$/MWh) and fuel price column `column` (`nothing` for none), no minimum output, and ramps that
+cover its range in 10 minutes. `floor` holds a nuclear unit's output floors (practice and engineering)."""
+function thermal_row(name, region, zone, bus, lat, lon, unit, fuel, P, rate, cost, column; floor=nothing)
+    return (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat, Longitude=lon, Pmax=P,
+            Pmin=0.0, maxRampAgc=P / 10, maxRamp10=P, maxRamp30=P, maxRamp60=P, HeatRateLM_1=rate, HeatRateLM_0=0.0,
+            HeatRateLM_R2=0.0, HeatRateQM_2=0.0, HeatRateQM_1=0.0, HeatRateQM_0=0.0, HeatRateQM_R2=0.0, useQM=0,
+            fid=-1, bus_id=bus, HubDist=0.0, starttime="10m", heat_rate=rate, COST_1=cost, region=region,
+            fuel_price_column=something(column, ""), floor_practice=floor === nothing ? missing : floor.practice,
+            floor_engineering=floor === nothing ? missing : floor.engineering)
+end
+
+"""
+    FirmCapacity(region, requirement_mw, credit; credit_mw=Dict(), fuel="gas", fuel_price=nothing)
+    FirmCapacity(region, settings::AbstractDict)
+
+A neighbor region's capacity requirement, which `build_neighbors` meets by adding combustion turbines
+(`firm_additions`). `requirement_mw` is the capacity credit (MW) the region needs in every season. `credit` maps each
+season, such as "summer" and "winter", to the credit of each kind of resource (`neighbor_kind`) as a fraction of its
+capacity (for storage, its power). `credit_mw` maps a season to kinds credited with a fixed MW instead, whatever the
+solution's capacity: a resource whose output ACORN takes from observed generation, such as IESO's hydro, or one outside
+the solution, such as imports. A kind named in `credit_mw` gets that MW in place of the credit for the solution's
+capacity of that kind; any other name, such as imports, adds its MW to the region's credit. Each season needs a credit
+for "gas", which the added turbines take whatever their fuel.
+
+The added turbines burn `fuel`: "gas" (natural gas, at the region's weekly gas price, `NEIGHBOR_GAS_COLUMN`),
+"hydrogen" (FuelType Hydrogen, at a constant cost: the heat rate times `fuel_price` in \$/MMBtu, or times the GenX
+case's hydrogen price without it) or "rng" (renewable natural gas, FuelType rng, at a constant cost, which needs
+`fuel_price`). From NY-Energy-Transition/ACORN.jl#71 on, ACORN counts the rng turbines' CO2 as biogenic.
+It counts the hydrogen turbines' fuel as it does GenX's hydrogen units': as hydrogen, with no CO2, or as rng when
+ACORN's option hydrogen_fuel is "rng".
+
+The Dict form takes the keys requirement_mw, credit, credit_mw (optional), fuel (optional) and fuel_price (optional),
+as a TOML or JSON table gives them.
+"""
+struct FirmCapacity
+    region::String
+    requirement_mw::Float64
+    credit::Dict{String,Dict{String,Float64}}
+    credit_mw::Dict{String,Dict{String,Float64}}
+    fuel::String
+    fuel_price::Union{Nothing,Float64}
+    function FirmCapacity(region, requirement_mw, credit; credit_mw=Dict(), fuel="gas", fuel_price=nothing)
+        region = String(region)
+        what = "$region's capacity requirement"
+        region in first.(NEIGHBOR_BUSES) ||
+            throw(ArgumentError("$what: $region is not a neighbor region ($(join(first.(NEIGHBOR_BUSES), ", ")))"))
+        haskey(ADDED_FUEL_TYPE, fuel) ||
+            throw(ArgumentError("$what: fuel is \"gas\", \"hydrogen\" or \"rng\", not $(repr(fuel))"))
+        fuel == "rng" && fuel_price === nothing &&
+            throw(ArgumentError("$what: the fuel \"rng\" needs fuel_price, in \$/MMBtu"))
+        fuel == "gas" && fuel_price !== nothing &&
+            throw(ArgumentError("$what: gas takes the region's weekly gas price, not fuel_price"))
+        fuel_price === nothing || fuel_price >= 0 || throw(ArgumentError("$what: fuel_price is negative"))
+        nested(x) = Dict{String,Dict{String,Float64}}(String(s) => Dict{String,Float64}(String(k) => Float64(v)
+                                                                                       for (k, v) in c) for (s, c) in x)
+        credit, credit_mw = nested(credit), nested(credit_mw)
+        isempty(credit) && throw(ArgumentError("$what has no seasons of credit"))
+        for (season, c) in credit
+            unknown = sort(collect(setdiff(keys(c), NEIGHBOR_KINDS)))
+            isempty(unknown) || throw(ArgumentError("$what: the $season credit names $(join(unknown, ", ")); the " *
+                                                    "kinds of resource are $(join(NEIGHBOR_KINDS, ", "))"))
+            haskey(c, "gas") || throw(ArgumentError("$what: the $season credit has none for gas, which the added " *
+                                                    "turbines take"))
+            all(v -> 0 <= v <= 1, values(c)) && c["gas"] > 0 ||
+                throw(ArgumentError("$what: the $season credits must lie in [0, 1], and gas's above 0"))
+        end
+        extra = setdiff(keys(credit_mw), keys(credit))
+        isempty(extra) || throw(ArgumentError("$what: credit_mw has seasons that credit lacks: $(join(extra, ", "))"))
+        for (season, c) in credit_mw
+            cased = sort([k for k in keys(c) if !(k in NEIGHBOR_KINDS) && lowercase(k) in NEIGHBOR_KINDS])
+            isempty(cased) || throw(ArgumentError("$what: credit_mw names $(join(cased, ", ")) in $season; the kinds " *
+                                                  "of resource are lowercase"))
+        end
+        all(v >= 0 for c in values(credit_mw) for v in values(c)) ||
+            throw(ArgumentError("$what: credit_mw is negative"))
+        requirement_mw > 0 || throw(ArgumentError("$what: requirement_mw must be positive"))
+        return new(region, Float64(requirement_mw), credit, credit_mw, String(fuel),
+                   fuel_price === nothing ? nothing : Float64(fuel_price))
+    end
+end
+function FirmCapacity(region, d::AbstractDict)
+    unknown = setdiff(String.(collect(keys(d))), ("requirement_mw", "credit", "credit_mw", "fuel", "fuel_price"))
+    isempty(unknown) || throw(ArgumentError("$region's capacity requirement: unknown keys $(join(unknown, ", "))"))
+    haskey(d, "requirement_mw") && haskey(d, "credit") ||
+        throw(ArgumentError("$region's capacity requirement needs requirement_mw and credit"))
+    return FirmCapacity(region, d["requirement_mw"], d["credit"]; credit_mw=get(d, "credit_mw", Dict()),
+                        fuel=get(d, "fuel", "gas"), fuel_price=get(d, "fuel_price", nothing))
+end
+
+"""
+    firm_credit(portfolio, firm)
+
+The capacity credit (MW) of `firm.region`'s resources in `portfolio` (as `neighbor_portfolio` gives it) in each
+season of `firm` (a `FirmCapacity`), as a Dict from season to MW: each kind's capacity times its credit, or its fixed
+credit_mw. Technologies that `build_neighbors` leaves out get no credit. It is an error if the region has a kind with
+neither a credit nor a credit_mw in some season.
+"""
+function firm_credit(portfolio::AbstractDataFrame, firm::FirmCapacity)
+    rows = portfolio[portfolio.region .== firm.region, :]
+    kinds = neighbor_kind.(rows.technology)
+    out = Dict{String,Float64}()
+    for (season, factor) in firm.credit
+        fixed = get(firm.credit_mw, season, Dict{String,Float64}())
+        total = foldl(+, values(fixed); init=0.0)
+        for (kind, mw) in zip(kinds, rows.mw)
+            (kind === nothing || haskey(fixed, kind)) && continue
+            haskey(factor, kind) ||
+                throw(ArgumentError("$(firm.region) has $kind capacity, but its capacity requirement gives no " *
+                                    "$season credit for $kind"))
+            total += factor[kind] * mw
+        end
+        out[season] = total
+    end
+    return out
+end
+
+"""
+    firm_additions(portfolio, firm)
+
+The capacity (MW, rounded up to a whole MW) of the combustion turbines that `firm.region` needs for its credit
+(`firm_credit`) to reach `firm.requirement_mw` in every season, each MW credited at the season's credit for gas: the
+largest over the seasons of the shortfall divided by that credit, or 0 without a shortfall.
+"""
+function firm_additions(portfolio::AbstractDataFrame, firm::FirmCapacity)
+    credit = firm_credit(portfolio, firm)
+    need = maximum(max(0.0, firm.requirement_mw - credit[s]) / firm.credit[s]["gas"] for s in keys(credit))
+    return ceil(need)
 end
 
 """
@@ -144,17 +304,13 @@ function with_bus_shares(shares::AbstractDataFrame, path::AbstractString)
 end
 
 """
-    hydrogen_costs(case_dir, units)
+    case_hydrogen_price(case_dir)
 
-The heat rate (MMBtu/MWh) and COST_1 (\$/MWh) of each hydrogen unit in `units`, a list of (region, technology) pairs
-as `neighbor_portfolio` names them, from the GenX case in `case_dir`: a Dict from each pair to (heat rate, COST_1).
-The heat rate is the resource's Heat_Rate_MMBTU_per_MWh in resources/Thermal.csv. COST_1 is that heat rate times the
-hydrogen price in \$/MMBtu, from the hydrogen column of system/Fuels_data.csv. The file's first row (Time_Index 0)
-holds each fuel's CO2 emissions intensity rather than a price, and is skipped. ACORN prices New York's hydrogen units
-the same way (hydrogen_heat_rate times hydrogen_fuel_price, with no variable O&M). It is an error if the price is
-missing or changes over time, or if a unit has no heat rate.
+The hydrogen price (\$/MMBtu) of the GenX case in `case_dir`, from the hydrogen column of system/Fuels_data.csv. The
+file's first row (Time_Index 0) holds each fuel's CO2 emissions intensity rather than a price, and is skipped. It is
+an error if the price is missing or changes over time.
 """
-function hydrogen_costs(case_dir::AbstractString, units)
+function case_hydrogen_price(case_dir::AbstractString)
     path = joinpath(case_dir, "system", "Fuels_data.csv")
     fuels = read_table(path)
     "hydrogen" in names(fuels) ||
@@ -162,7 +318,21 @@ function hydrogen_costs(case_dir::AbstractString, units)
     price = unique(float_column(fuels.hydrogen)[to_int_or_missing.(fuels.Time_Index) .!= 0])
     length(price) == 1 && !ismissing(only(price)) ||
         throw(ArgumentError("$path: the hydrogen price is not one number over time ($(join(price, ", ")))"))
-    price = only(price)
+    return only(price)
+end
+
+"""
+    hydrogen_costs(case_dir, units)
+
+The heat rate (MMBtu/MWh) and COST_1 (\$/MWh) of each hydrogen unit in `units`, a list of (region, technology) pairs
+as `neighbor_portfolio` names them, from the GenX case in `case_dir`: a Dict from each pair to (heat rate, COST_1).
+The heat rate is the resource's Heat_Rate_MMBTU_per_MWh in resources/Thermal.csv. COST_1 is that heat rate times the
+case's hydrogen price in \$/MMBtu (`case_hydrogen_price`). ACORN prices New York's hydrogen units the same way
+(hydrogen_heat_rate times hydrogen_fuel_price, with no variable O&M). It is an error if the price is missing or
+changes over time, or if a unit has no heat rate.
+"""
+function hydrogen_costs(case_dir::AbstractString, units)
+    price = case_hydrogen_price(case_dir)
     path = joinpath(case_dir, "resources", "Thermal.csv")
     thermal = read_table(path)
     zone, rate = to_int_or_missing.(thermal.Zone), float_column(thermal.Heat_Rate_MMBTU_per_MWh)
@@ -200,25 +370,44 @@ function nuclear_costs(case_dir::AbstractString, units)
 end
 
 """
-    neighbor_portfolio(table; case_id=nothing, iteration=nothing, mga=nothing)
+    neighbor_portfolio(table; case_id=nothing, iteration=nothing, mga=nothing, restore_retired=String[])
 
 The capacity of one GenX solution in the neighbor zones, by region and technology (the resource name without its
 zone): columns region, technology, mw (EndCap) and mwh (EndEnergyCap), sorted by region and technology.
 Resources of 0.5 MW or less are dropped. In a combined MGA table the solution is the least-cost one (MGA = Results)
-unless `mga` or `case_id` is given.
+unless `mga` or `case_id` is given. In the regions listed in `restore_retired`, each resource also keeps the capacity
+GenX retired: mw is EndCap + RetCap and mwh EndEnergyCap + RetEnergyCap, so that a region where GenX could retire
+resources but not build them keeps its starting fleet.
 """
-function neighbor_portfolio(table::AbstractString; case_id=nothing, iteration=nothing, mga=nothing)
+function neighbor_portfolio(table::AbstractString; case_id=nothing, iteration=nothing, mga=nothing,
+                            restore_retired=String[])
+    unknown = setdiff(restore_retired, first.(NEIGHBOR_BUSES))
+    isempty(unknown) || throw(ArgumentError("restore_retired: $(join(unknown, ", ")) are not neighbor regions " *
+                                            "($(join(first.(NEIGHBOR_BUSES), ", ")))"))
     t = read_genx_table(table)
     if all(in(names(t)), SOLUTION_COLUMNS) && mga === nothing && case_id === nothing
         mga = "Results"
     end
     t = select_solution(t; case_id, iteration, mga)
     zone = to_int_or_missing.(t.Zone)
-    cap = float_column(t.EndCap)
+    cap, energy = float_column(t.EndCap), float_column(t.EndEnergyCap)
+    if !isempty(restore_retired)
+        all(in(names(t)), ("RetCap", "RetEnergyCap")) ||
+            throw(ArgumentError("$table has no RetCap and RetEnergyCap, for the capacity GenX retired"))
+        restore = [!ismissing(z) && get(NEIGHBOR_ZONES, z, "") in restore_retired for z in zone]
+        ret, ret_energy = float_column(t.RetCap), float_column(t.RetEnergyCap)
+        gap = [k && (!ismissing(c) && ismissing(r) || !ismissing(e) && ismissing(s))
+               for (k, c, r, e, s) in zip(restore, cap, ret, energy, ret_energy)]
+        gaps = join(unique(string.(t.Resource[gap])), ", ")
+        any(gap) && throw(ArgumentError("$table lacks a RetCap or RetEnergyCap value for $gaps, in a region of " *
+                                        "restore_retired"))
+        cap = [k ? c + r : c for (k, c, r) in zip(restore, cap, ret)]          # missing stays missing
+        energy = [k ? e + r : e for (k, e, r) in zip(restore, energy, ret_energy)]
+    end
     keep = [!ismissing(z) && haskey(NEIGHBOR_ZONES, z) && !ismissing(c) && c > 0.5 for (z, c) in zip(zone, cap)]
     region = [NEIGHBOR_ZONES[z] for z in zone[keep]]
     technology = [replace(string(r), NEIGHBOR_PREFIX => "") for r in t.Resource[keep]]
-    mw, mwh = cap[keep], float_column(t.EndEnergyCap)[keep]
+    mw, mwh = cap[keep], energy[keep]
     groups = sort(unique(zip(region, technology)))
     rows = [findall(i -> (region[i], technology[i]) == g, eachindex(region)) for g in groups]
     return DataFrame(region=first.(groups), technology=last.(groups), mw=[np_sum(mw[r]) for r in rows],
@@ -501,7 +690,8 @@ end
 
 """
     build_neighbors(table, run_dir; mga=nothing, iteration=nothing, case_id=nothing, load_dir, years,
-                    bus_shares=nothing, genx_case=nothing, growth=nothing, thermal="units")
+                    bus_shares=nothing, genx_case=nothing, growth=nothing, thermal="units", storage="units",
+                    restore_retired=String[], firm=FirmCapacity[])
 
 Write a run's config/neighbors/ for ACORN's `"neighbors": "nodes"` option, which represents ISO-NE, PJM and IESO by
 load and generators on their external buses: the regions' generators, each region's load shares over its buses, and
@@ -518,6 +708,13 @@ region. Each region's capacity is summed by technology, leaving out resources of
 region's external buses in the same shares as its load. The shares follow the buses' tie ratings, except in the
 regions listed in the table at `bus_shares` (columns region, bus_id and share), each of which takes the table's
 shares (`with_bus_shares`). A unit is named <region>_<technology>_<bus>, such as PJM_East_battery_moderate_0_124.
+
+In the regions listed in `restore_retired`, each resource also keeps the capacity GenX retired (`neighbor_portfolio`).
+For each region's `FirmCapacity` in `firm`, combustion turbines are added where the region's capacity credit falls
+short of its requirement (`firm_additions`), split over its buses in its load shares and named by `added_unit_name`,
+such as IESO_added_gas_ct_102. They are never merged with other units. Their heat rate is a new F-frame gas
+turbine's (`ADDED_HEAT_RATE`); gas turbines take the region's gas price column, and hydrogen and rng turbines a
+constant COST_1 (`FirmCapacity`).
 
 Writes to <run_dir>/config/neighbors/:
 - loads.csv: region, bus_id and share (`neighbor_shares`). A bus's tie rating is the summed rating_A of the AC
@@ -559,8 +756,9 @@ Technologies that fit none of these files, such as rooftop PV and flexible deman
 summary. A file with no units holds only an empty line, without a header.
 
 Returns a one-row DataFrame: run (the name of `run_dir`), thermal_mw, renewable_mw, hydro_mw and storage_mw (the MW
-written, rounded to whole MW), and skipped (each technology left out, with its region and MW; technologies whose
-names differ only in their trailing number share one entry, with the MW of the last).
+written, rounded to whole MW), skipped (each technology left out, with its region and MW; technologies whose names
+differ only in their trailing number share one entry, with the MW of the last) and added_mw (the MW of the turbines
+added for `firm`, which thermal_mw includes).
 """
 function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Union{Nothing,AbstractString}=nothing,
                          iteration::Union{Nothing,Integer}=nothing, case_id::Union{Nothing,AbstractString}=nothing,
@@ -568,18 +766,32 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                          bus_shares::Union{Nothing,AbstractString}=nothing,
                          genx_case::Union{Nothing,AbstractString}=nothing,
                          growth::Union{Nothing,AbstractDataFrame,GenXGrowth}=nothing, thermal::AbstractString="units",
-                         storage::AbstractString="units")
+                         storage::AbstractString="units", restore_retired=String[],
+                         firm::AbstractVector{FirmCapacity}=FirmCapacity[])
     thermal in ("units", "type") || throw(ArgumentError("thermal is \"units\" or \"type\", not $(repr(thermal))"))
     storage in ("units", "bus") || throw(ArgumentError("storage is \"units\" or \"bus\", not $(repr(storage))"))
+    allunique(f.region for f in firm) || throw(ArgumentError("firm gives a region's capacity requirement twice"))
     by_type, storage_by_bus = thermal == "type", storage == "bus"
-    portfolio = neighbor_portfolio(table; case_id, iteration, mga)
+    portfolio = neighbor_portfolio(table; case_id, iteration, mga, restore_retired)
+    if !isempty(restore_retired)
+        as_solved = neighbor_portfolio(table; case_id, iteration, mga)
+        mw_of(df, r) = foldl(+, df.mw[df.region .== r]; init=0.0)
+        for r in restore_retired
+            println("$r: restored $(round(Int, mw_of(portfolio, r) - mw_of(as_solved, r))) MW that GenX retired")
+        end
+    end
+    added_mw = Dict(f.region => firm_additions(portfolio, f) for f in firm)
     fuel_of(p) = something(first_match(p.technology, NEIGHBOR_THERMAL), ("", ""))[2]
     hydrogen = [(p.region, p.technology) for p in eachrow(portfolio) if fuel_of(p) == "Hydrogen"]
     nuclear = [(p.region, p.technology) for p in eachrow(portfolio) if fuel_of(p) == "Uranium"]
     h2 = Dict{Tuple{String,String},Tuple{Float64,Float64}}()
     nu = Dict{Tuple{String,String},Tuple{Float64,Float64}}()
+    case = something(genx_case, isdir(table) ? table : nothing, Some(nothing))
+    added_h2 = [f.region for f in firm if f.fuel == "hydrogen" && f.fuel_price === nothing && added_mw[f.region] > 0]
+    isempty(added_h2) || case !== nothing ||
+        throw(ArgumentError("the hydrogen turbines added to $(join(added_h2, ", ")) have no fuel_price: give the " *
+                            "GenX case (--case, or genx_case) for its hydrogen price"))
     if !isempty(hydrogen) || !isempty(nuclear)
-        case = something(genx_case, isdir(table) ? table : nothing, Some(nothing))
         case === nothing && throw(ArgumentError("the solution has hydrogen or nuclear in the neighbor zones " *
                                                 "($(join(join.(vcat(hydrogen, nuclear), " "), ", "))): give the " *
                                                 "GenX case (--case, or genx_case) for their heat rates and costs"))
@@ -623,16 +835,9 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
                 fuel == "Hydrogen" && ((rate, cost) = h2[(region, tech)])
                 fuel == "Uranium" && ((rate, cost) = nu[(region, tech)])
                 column = column == "gas" ? NEIGHBOR_GAS_COLUMN[region] : column
-                P = mw * f
-                push!(units, (Name=name, PTID=-1, zone=zone, UnitType=unit, FuelType=fuel, Latitude=lat,
-                                Longitude=lon, Pmax=P, Pmin=0.0, maxRampAgc=P / 10, maxRamp10=P, maxRamp30=P,
-                                maxRamp60=P, HeatRateLM_1=rate, HeatRateLM_0=0.0, HeatRateLM_R2=0.0, HeatRateQM_2=0.0,
-                                HeatRateQM_1=0.0, HeatRateQM_0=0.0, HeatRateQM_R2=0.0, useQM=0, fid=-1, bus_id=b,
-                                HubDist=0.0, starttime="10m", heat_rate=rate, COST_1=cost, region=region,
-                                fuel_price_column=something(column, ""),
-                                floor_practice=fuel == "Uranium" ? nuclear_floor[region].practice : missing,
-                                floor_engineering=fuel == "Uranium" ? nuclear_floor[region].engineering : missing);
-                      promote=true)
+                floor = fuel == "Uranium" ? nuclear_floor[region] : nothing
+                push!(units, thermal_row(name, region, zone, b, lat, lon, unit, fuel, mw * f, rate, cost, column;
+                                         floor); promote=true)
             elseif r !== nothing
                 push!(renewable, (Name=name, bus_id=b, zone=zone, latitude=lat, longitude=lon, Pmax=mw * f,
                                   region=region, kind=endswith(r, "wind") ? "wind" : "solar", technology=r);
@@ -652,21 +857,42 @@ function build_neighbors(table::AbstractString, run_dir::AbstractString; mga::Un
             end
         end
     end
-    thermal_units = by_type ? merge_thermal(units) : units
+    thermal_units = by_type ? merge_thermal(units) : copy(units)
+    by_type && println("merged $(nrow(units)) neighbor thermal units into $(nrow(thermal_units)), one per region, " *
+                       "bus, fuel and unit type")
+    # the turbines added for the regions' capacity requirements, after the merge so that they stay separate units
+    for f in firm
+        mw = added_mw[f.region]
+        credit = firm_credit(portfolio, f)
+        println("$(f.region): capacity credit " *
+                join(["$(round(Int, credit[s])) MW in $s" for s in sort(collect(keys(credit)))], ", ") *
+                " against a requirement of $(round(Int, f.requirement_mw)) MW; added $(round(Int, mw)) MW of " *
+                "$(f.fuel) combustion turbines")
+        mw > 0 || continue
+        rate = ADDED_HEAT_RATE
+        price = f.fuel == "gas" ? 0.0 : f.fuel_price !== nothing ? f.fuel_price : case_hydrogen_price(case)
+        column = f.fuel == "gas" ? NEIGHBOR_GAS_COLUMN[f.region] : ""
+        for s in eachrow(shares[shares.region .== f.region, :])
+            b = s.bus_id
+            zone, lon, lat = coords[b]
+            push!(thermal_units, thermal_row(added_unit_name(f.region, f.fuel, b), f.region, zone, b, lat, lon,
+                                             "Combustion Turbine", ADDED_FUEL_TYPE[f.fuel], mw * s.share, rate,
+                                             rate * price, column); promote=true)
+        end
+    end
     storage_units = storage_by_bus ? merge_storage(stores) : stores
     for (df, file) in ((thermal_units, "thermal_config.csv"), (renewable, "renewable_config.csv"),
                        (hydro, "hydro_config.csv"), (storage_units, "storage_config.csv"))
         write_rows(joinpath(out, file), df)
     end
-    by_type && println("merged $(nrow(units)) neighbor thermal units into $(nrow(thermal_units)), one per region, " *
-                       "bus, fuel and unit type")
     storage_by_bus && println("merged $(nrow(stores)) neighbor storage units into $(nrow(storage_units)), one per bus")
 
     total(df, column) = round(Int, foldl(+, nrow(df) > 0 ? df[!, column] : Float64[]; init=0.0))
     summary = DataFrame(run=last(splitpath(abspath(run_dir))), thermal_mw=total(thermal_units, "Pmax"),
                         renewable_mw=total(renewable, "Pmax"), hydro_mw=total(hydro, "Pmax"),
                         storage_mw=total(storage_units, "EndCap"),
-                        skipped=join(["$label $mw MW" for (label, mw) in skipped], ", "))
+                        skipped=join(["$label $mw MW" for (label, mw) in skipped], ", "),
+                        added_mw=round(Int, foldl(+, values(added_mw); init=0.0)))
     s = summary[1, :]
     println("wrote $out: $(s.thermal_mw) MW thermal, $(s.renewable_mw) MW wind and solar, $(s.hydro_mw) MW hydro and " *
             "$(s.storage_mw) MW storage" * (isempty(skipped) ? "" : "; not written: $(s.skipped)"))

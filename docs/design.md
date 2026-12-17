@@ -366,6 +366,21 @@ GenX left unchanged (StartCap = EndCap).
   8.4 GW) and smallest at midday (about 6.4 GW), so a constant MW in each month understates it overnight and
   overstates it at midday. With the growth added, Ontario's peak is 34.7 GW in 2012 weather and 36.1 GW in 1994
   weather. The meta-repository sets it for IESO only.
+- Restored retirements (decision of 2026-12-17): GenX's IESO zone can retire gas but has no candidates for new
+  capacity, so the least-cost solutions of the study's four policies retire 2.6 to 4.2 GW of Ontario's gas. IESO's
+  2040 plan keeps 6.1 GW of existing gas under new contracts (2026 Annual Planning Outlook). `--restore-retired` gives
+  back what GenX retired, so every solution has the same Ontario fleet. The meta-repository sets it for IESO only.
+- Capacity requirement (decision of 2026-12-17): IESO's total resource requirement for 2040 is 35,262 MW, a peak of
+  30,825 MW plus a reserve margin of 14.4% for a loss of load expectation of 0.1 days a year, with resources counted at
+  its capacity contribution factors (2026 Annual Planning Outlook). With the restored fleet and those factors, GenX's
+  Ontario has 33,034 MW of credit in summer and 34,097 MW in winter, so `--firm` adds 2,380 MW of combustion turbines.
+  A screen used two of the demonstration's nodes runs. In each hour in which a run shed load, the screen took
+  Ontario's load with the growth added, subtracted the load the run served and any capacity added, and counted the
+  rest as shed. With GenX's fleet, Ontario shed 396 GWh in 1994 weather; with the gas restored, 70 GWh; with the
+  turbines added as well, 4 GWh over 9 hours. In 2012 weather it shed 39 GWh, and almost none with the gas restored.
+  Gas is the default fuel because IESO's expansion planning excludes hydrogen-fired generation and takes new gas as a
+  candidate. Hydrogen and rng (renewable natural gas) are options for testing how the turbines' fuel changes the CO2
+  that New York's imports carry.
 
 ## Port to Julia (2026-12-13)
 

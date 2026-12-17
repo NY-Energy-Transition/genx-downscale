@@ -550,6 +550,135 @@ end
         @test throws(() -> build(bus_run; storage="plants"), ArgumentError, "storage is \"units\" or \"bus\"")
     end
 
+    @testset "restored retirements and a capacity requirement" begin
+        fx10 = neighbor_fixture(scratch(); runs=["gas", "hydrogen", "rng", "cli"])
+        gas_run, h2_run, rng_run, cli_run = fx10.runs
+        # GenX retired 300 MW of IESO's turbines, 50 MW and 200 MWh of its batteries and 100 MW of ISO-NE's combined
+        # cycle; only IESO's are restored
+        retired = Dict("IESO_naturalgas_fframe_ct_moderate_0" => (300.0, 0.0), "IESO_batteries_1" => (50.0, 200.0),
+                       "NENG_Rest_naturalgas_hframe_cc_moderate_0" => (100.0, 0.0))
+        ret(r) = get(retired, r, (0.0, 0.0))
+        table = joinpath(dirname(fx10.table), "genx_retired.csv")
+        CSV.write(table, DataFrame(Resource=first.(NB_RESULTS), Zone=Float64.(getindex.(NB_RESULTS, 2)),
+                                   EndCap=getindex.(NB_RESULTS, 3), EndEnergyCap=last.(NB_RESULTS),
+                                   RetCap=[first(ret(r)) for r in first.(NB_RESULTS)],
+                                   RetEnergyCap=[last(ret(r)) for r in first.(NB_RESULTS)], var"case id"="results",
+                                   Iter=0, MGA="Results"))
+        p = G.neighbor_portfolio(table; restore_retired=["IESO"])
+        mw(df, r, t) = only(df[(df.region .== r) .& (df.technology .== t), :mw])
+        @test mw(p, "IESO", "naturalgas_fframe_ct_moderate_0") == 800
+        @test mw(p, "IESO", "batteries_1") == 150 && only(p[p.technology .== "batteries_1", :mwh]) == 200
+        @test mw(p, "ISONE", "naturalgas_hframe_cc_moderate_0") == 1000
+        @test G.neighbor_portfolio(table) == G.neighbor_portfolio(fx10.table)
+        @test throws(() -> G.neighbor_portfolio(table; restore_retired=["Quebec"]), ArgumentError,
+                     "Quebec are not neighbor regions")
+        @test throws(() -> G.neighbor_portfolio(fx10.table; restore_retired=["IESO"]), ArgumentError,
+                     "has no RetCap and RetEnergyCap")
+        # a missing RetCap is an error in a restored region and ignored elsewhere
+        function with_gap(resource)
+            t = CSV.read(table, DataFrame)
+            t.RetCap = allowmissing(Float64.(t.RetCap))
+            t.RetCap[t.Resource .== resource] .= missing
+            path = joinpath(dirname(table), "genx_gap.csv")
+            CSV.write(path, t)
+            return path
+        end
+        @test throws(() -> G.neighbor_portfolio(with_gap("IESO_naturalgas_fframe_ct_moderate_0");
+                                                restore_retired=["IESO"]),
+                     ArgumentError, "lacks a RetCap or RetEnergyCap value for IESO_naturalgas_fframe_ct_moderate_0")
+        @test G.neighbor_portfolio(with_gap("NENG_Rest_naturalgas_hframe_cc_moderate_0"); restore_retired=["IESO"]) == p
+
+        @test G.neighbor_kind.(["Nuclear_1", "naturalgas_fframe_ct_moderate_0", "hydrogen_fframe_ct_moderate_0",
+                                "landbasedwind_class3_moderate_0", "distributed_generation_1", "small_hydroelectric_1",
+                                "hydroelectric_pumped_storage_1", "batteries_1", "biomass_1"]) ==
+              ["nuclear", "gas", "hydrogen", "wind", "solar", "hydro", "storage", "storage", "biomass"]
+        @test G.neighbor_kind("res_water_heat_1") === nothing
+
+        # IESO's credit with the restored fleet: hydro (4,040 MW) at a fixed MW, imports in summer, nuclear 1,000 MW,
+        # wind 800, gas 800 and storage 150
+        credit = Dict("summer" => Dict("nuclear" => 0.94, "gas" => 0.9, "wind" => 0.1, "storage" => 0.5),
+                      "winter" => Dict("nuclear" => 0.94, "gas" => 0.9, "wind" => 0.3, "storage" => 0.5))
+        credit_mw = Dict("summer" => Dict("hydro" => 2000, "imports" => 100), "winter" => Dict("hydro" => 2500))
+        firm(; kw...) = G.FirmCapacity("IESO", 5000, credit; credit_mw, kw...)
+        c = G.firm_credit(p, firm())
+        @test c["summer"] ≈ 2100 + 940 + 80 + 720 + 75 && c["winter"] ≈ 2500 + 940 + 240 + 720 + 75
+        @test G.firm_additions(p, firm()) == ceil((5000 - 3915) / 0.9) == 1206    # summer binds
+        @test G.firm_additions(p, G.FirmCapacity("IESO", 3000, credit; credit_mw)) == 0
+        d = Dict("requirement_mw" => 5000, "credit" => credit, "credit_mw" => credit_mw, "fuel" => "rng",
+                 "fuel_price" => 20)
+        f = G.FirmCapacity("IESO", d)
+        @test (f.requirement_mw, f.credit, f.credit_mw["summer"]["imports"], f.fuel, f.fuel_price) ==
+              (5000.0, credit, 100.0, "rng", 20.0)
+
+        # the errors
+        @test throws(() -> G.FirmCapacity("Quebec", 1, credit), ArgumentError, "Quebec is not a neighbor region")
+        @test throws(() -> firm(fuel="oil"), ArgumentError, "fuel is \"gas\", \"hydrogen\" or \"rng\"")
+        @test throws(() -> firm(fuel="rng"), ArgumentError, "the fuel \"rng\" needs fuel_price")
+        @test throws(() -> firm(fuel_price=3.0), ArgumentError, "gas takes the region's weekly gas price")
+        @test throws(() -> G.FirmCapacity("IESO", 1, Dict("summer" => Dict("nuclear" => 0.9))), ArgumentError,
+                     "the summer credit has none for gas")
+        @test throws(() -> G.FirmCapacity("IESO", 1, Dict("summer" => Dict("gas" => 1.5))), ArgumentError,
+                     "must lie in [0, 1]")
+        @test throws(() -> G.FirmCapacity("IESO", 1, Dict("summer" => Dict("gas" => 0.9, "Nuclear" => 0.9))),
+                     ArgumentError, "the summer credit names Nuclear; the kinds of resource are biomass, coal")
+        # a kind named with capitals in credit_mw would be counted besides the solution's capacity of that kind
+        @test throws(() -> G.FirmCapacity("IESO", 1, Dict("summer" => Dict("gas" => 0.9, "hydro" => 0.5));
+                                          credit_mw=Dict("summer" => Dict("Hydro" => 1))), ArgumentError,
+                     "credit_mw names Hydro in summer")
+        @test throws(() -> G.FirmCapacity("IESO", 1, Dict("summer" => Dict("gas" => 0.9));
+                                          credit_mw=Dict("winter" => Dict("hydro" => 1))), ArgumentError,
+                     "credit_mw has seasons that credit lacks: winter")
+        @test throws(() -> G.FirmCapacity("IESO", merge(d, Dict("requirement" => 1))), ArgumentError,
+                     "unknown keys requirement")
+        @test throws(() -> G.firm_credit(p, G.FirmCapacity("IESO", 1, Dict("summer" => Dict("gas" => 0.9)))),
+                     ArgumentError, "gives no summer credit for")
+
+        build(run; kw...) = redirect_stdout(() -> build_neighbors(table, run; load_dir=fx10.load_dir, years=[2001],
+                                                                    genx_case=fx10.case, restore_retired=["IESO"],
+                                                                    thermal="type", kw...), devnull)
+        s = build(gas_run; firm=[firm()])
+        th = nb_read(gas_run, "thermal_config.csv")
+        @test names(th) == NB_COLUMNS["thermal_config.csv"]
+        @test nb_row(th, "IESO_gas_ct_102").Pmax ≈ 800 * 0.75                   # restored, then merged
+        added = th[startswith.(th.Name, "IESO_added_"), :]
+        @test added.Name == ["IESO_added_gas_ct_102", "IESO_added_gas_ct_103"]
+        @test added.Pmax ≈ 1206 .* [0.75, 0.25]
+        @test all(added.UnitType .== "Combustion Turbine") && all(added.FuelType .== "Natural Gas")
+        @test all(added.heat_rate .== 9.7) && all(added.HeatRateLM_1 .== 9.7) && all(added.COST_1 .== 0)
+        @test all(added.fuel_price_column .== "NG_A2E") && all(added.region .== "IESO")
+        @test s.added_mw[1] == 1206 && s.thermal_mw[1] == round(Int, sum(th.Pmax))
+        @test throws(() -> build(gas_run; firm=[firm(), firm()]), ArgumentError, "twice")
+
+        # hydrogen at the case's price or a given one, and rng at its price
+        build(h2_run; firm=[firm(fuel="hydrogen")])
+        h2 = nb_read(h2_run, "thermal_config.csv")
+        h2 = h2[startswith.(h2.Name, "IESO_added_"), :]
+        @test h2.Name == ["IESO_added_hydrogen_ct_102", "IESO_added_hydrogen_ct_103"]
+        @test all(h2.FuelType .== "Hydrogen") && all(ismissing, h2.fuel_price_column)
+        @test h2.COST_1 ≈ fill(9.7 * 29.26, 2)
+        build(h2_run; firm=[firm(fuel="hydrogen", fuel_price=5.0)])
+        @test nb_row(nb_read(h2_run, "thermal_config.csv"), "IESO_added_hydrogen_ct_103").COST_1 ≈ 9.7 * 5
+        @test throws(() -> redirect_stdout(() -> build_neighbors(table, h2_run; load_dir=fx10.load_dir, years=[2001],
+                                                                 firm=[firm(fuel="hydrogen")]), devnull),
+                     ArgumentError, "the hydrogen turbines added to IESO have no fuel_price")
+        build(rng_run; firm=[firm(fuel="rng", fuel_price=20.0)])
+        r = nb_row(nb_read(rng_run, "thermal_config.csv"), "IESO_added_rng_ct_102")
+        @test (r.FuelType, r.COST_1, r.Pmax) == ("rng", 9.7 * 20, 1206 * 0.75) && ismissing(r.fuel_price_column)
+        # no shortfall: nothing added
+        s = build(rng_run; firm=[G.FirmCapacity("IESO", 3000, credit; credit_mw)])
+        @test s.added_mw[1] == 0 && !any(contains("_added_"), nb_read(rng_run, "thermal_config.csv").Name)
+
+        # the command line: --restore-retired and --firm (a JSON file of requirements by region)
+        json = joinpath(dirname(cli_run), "firm.json")
+        write(json, JSON.json(Dict("IESO" => d)))
+        args = ["neighbors", "--genx", table, "--run", cli_run, "--load-dir", fx10.load_dir, "--years", "2001",
+                "--case", fx10.case, "--thermal", "type", "--restore-retired", "IESO", "--firm", json]
+        @test redirect_stdout(() -> G.run_command(args; testing=true), devnull) == 0
+        th = nb_read(cli_run, "thermal_config.csv")
+        @test nb_row(th, "IESO_gas_ct_103").Pmax ≈ 800 * 0.25
+        @test nb_row(th, "IESO_added_rng_ct_103").COST_1 ≈ 9.7 * 20
+    end
+
     @testset "command line" begin
         fx3 = neighbor_fixture(scratch())
         run3 = only(fx3.runs)

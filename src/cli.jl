@@ -312,6 +312,13 @@ function cli_settings(; testing::Bool=false)
             range_tester = in(("units", "bus"))
             help = "the neighbors' storage units: units (one per technology and bus) or bus (one per bus, with " *
                    "summed power and energy)"
+        "--restore-retired"
+            default = ""
+            help = "regions, separated by commas, whose resources keep the capacity GenX retired (EndCap + RetCap)"
+        "--firm"
+            help = "JSON file of capacity requirements by region, each with requirement_mw, credit, and optionally " *
+                   "credit_mw, fuel (gas, hydrogen or rng) and fuel_price; combustion turbines are added to meet " *
+                   "them (FirmCapacity)"
     end
     return s
 end
@@ -360,9 +367,13 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
         elseif !isempty(a["additive-growth"])
             throw(ArgumentError("--additive-growth needs --growth genx"))
         end
+        restore_retired = String.(filter(!isempty, strip.(split(a["restore-retired"], ","))))
+        firm = a["firm"] === nothing ? FirmCapacity[] :
+               [FirmCapacity(region, d) for (region, d) in sort(collect(JSON.parsefile(a["firm"])); by=first)]
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
                         load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"],
-                        genx_case=a["case"], growth, thermal=a["thermal"], storage=a["storage"])
+                        genx_case=a["case"], growth, thermal=a["thermal"], storage=a["storage"], restore_retired,
+                        firm)
     end
     return 0
 end

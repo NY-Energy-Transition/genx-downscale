@@ -355,6 +355,17 @@ GenX left unchanged (StartCap = EndCap).
   starting on a Saturday (2011 or 2022) puts them, and its hour k correlates with ACORN's IESO series (UTC) at hour
   k + 5 at 0.64, against 0.11 at hour k. The factors still give ACORN's IESO load GenX's monthly energy, but GenX's
   IESO days do not correspond to 2012's.
+- Additive growth (decision of 2026-12-17): `--additive-growth` lists regions whose growth to GenX's demand is added
+  to their network load as a constant MW in each month (`add_mw` in `monthly_factors.csv`, with a factor of 1) instead
+  of scaling it. In 2012 weather the month's energy is the same either way, but the load's hourly variation stays as
+  large as in the network load. Scaling IESO's network load by 1.45-1.85 to GenX's 219.0 TWh gave ACORN Ontario peaks
+  of 41.2 GW in 1994 weather and 38.5 GW in 2012 weather. IESO's own forecast for 2040 has about the same energy,
+  219.7 TWh, but a peak of 30.8 GW in normal weather (2026 Annual Planning Outlook, reference scenario, Figure 18).
+  Its growth from 2027 averages 7.2 GW, from 6.5 GW in summer to 8.5 GW in January, and comes mostly from EVs, data
+  centers and industry. In the APO's hourly forecast, the growth averaged over the year is largest overnight (about
+  8.4 GW) and smallest at midday (about 6.4 GW), so a constant MW in each month understates it overnight and
+  overstates it at midday. With the growth added, Ontario's peak is 34.7 GW in 2012 weather and 36.1 GW in 1994
+  weather. The meta-repository sets it for IESO only.
 
 ## Port to Julia (2026-12-13)
 

@@ -281,7 +281,11 @@ directory), whose `system/Demand_data.csv` must have all 8760 hours, and the net
 requires. Like New York's fitted load, GenX's demand is gross of distributed PV. It also includes the regions' EV
 charging, so a run with these factors should not add the neighbors' EV load. As with `efs`, the file has columns
 region, month and factor. ACORN reads the region column from NY-Energy-Transition/ACORN.jl#48 on; earlier versions
-need the default.
+need the default. With `genx`, `--additive-growth` lists regions (separated by commas) whose growth to GenX's demand
+is added to their network load as a constant MW in each month instead of scaling it: their factor is 1, and the file
+gains a column add_mw with the month's growth (0 for the other regions), which ACORN adds to every hour of the month
+from NY-Energy-Transition/ACORN.jl#70 on. In 2012 weather the month's energy is the same either way, but the
+load's hourly variation stays as large as in the network load.
 
 `--thermal` sets the neighbors' thermal units. With `units`, the default, `thermal_config.csv` has one unit per GenX
 technology and bus. With `type`, it has one unit per region, bus, fuel and unit type, named like `ISONE_gas_cc_21`

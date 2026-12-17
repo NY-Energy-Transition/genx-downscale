@@ -244,10 +244,11 @@ New York's factors. A region that `growth` lacks, such as IESO, takes New York's
 region, month and factor, with 12 rows for each region in the order of `NEIGHBOR_BUSES`.
 
 With `growth` a `GenXGrowth`, each region's factors scale its network load to the GenX case's demand month by month
-(`genx_factors`, with the same columns), and `load_dir`, `scaling` and `years` are not used.
+(`genx_factors`, with the same columns, and an add_mw column if the growth is additive in some region), and
+`load_dir`, `scaling` and `years` are not used.
 """
 function monthly_factors(load_dir::AbstractString, scaling, years::AbstractVector{<:Integer}; growth=nothing)
-    growth isa GenXGrowth && return genx_factors(growth.case_dir, growth.neighbor_load)
+    growth isa GenXGrowth && return genx_factors(growth.case_dir, growth.neighbor_load; additive=growth.additive)
     num, den, res, com = zeros(12), zeros(12), zeros(12), zeros(12)
     for y in years
         stamps, parts = nothing, Dict{String,Vector{Float64}}()
@@ -295,25 +296,38 @@ function monthly_factors(load_dir::AbstractString, scaling, years::AbstractVecto
 end
 
 """
-    GenXGrowth(case_dir, neighbor_load)
+    GenXGrowth(case_dir, neighbor_load; additive=String[])
 
 The `growth` argument of `monthly_factors` and `build_neighbors` whose factors scale each neighbor region's load to the
 GenX case's demand month by month (`genx_factors`). `case_dir` is the GenX case's directory, and `neighbor_load` the
-path of neighbor_load_2012.csv, the regions' network load in 2012 weather (the weather year of GenX's demand).
+path of neighbor_load_2012.csv, the regions' network load in 2012 weather (the weather year of GenX's demand). The
+regions in `additive` get their growth to GenX's demand added to their load as a constant MW in each month instead.
 """
 struct GenXGrowth
     case_dir::String
     neighbor_load::String
+    additive::Vector{String}
 end
+GenXGrowth(case_dir, neighbor_load; additive=String[]) =
+    GenXGrowth(String(case_dir), String(neighbor_load), String.(collect(additive)))
 
 """
-    genx_factors(case_dir, neighbor_load)
+    genx_factors(case_dir, neighbor_load; additive=String[])
 
 Monthly factors that scale each neighbor region's network load in 2012 weather to the GenX case's demand in the
 region's zone (`NEIGHBOR_ZONES`): columns region, month and factor (rounded to four decimals), with 12 rows for each
 region in the order of `NEIGHBOR_BUSES`. A region's factor in month m is the sum of GenX's demand over the month's
 hours divided by the sum of its network load over the same hours. In other weather years ACORN applies the same
 factors to that year's network load, so the load keeps the network's variation with temperature.
+
+A region in `additive` instead has a factor of 1 and gets its growth as add_mw: GenX's demand in month m less the
+network load, summed over the month's hours and divided by their number (rounded to 0.1 MW). The table then has an
+add_mw column, 0 for the other regions, which ACORN adds to the region's load in every hour of the month
+(NY-Energy-Transition/ACORN.jl#70 on). In 2012 weather the month's energy is the same either way, but scaling
+grows the load's hourly variation with it, while added growth leaves it as large as in the network load. Within a
+month, adding positive growth gives a lower peak than scaling the load, and suits growth that varies little over the
+day or with the weather, as from industry, data centers and managed EV charging. It is an error if the added growth
+would make the region's load in 2012 weather negative in some hour.
 
 `case_dir` is a GenX case whose system/Demand_data.csv has all 8760 hours of the year. `neighbor_load` is
 neighbor_load_2012.csv as NY-Energy-Transition/ny-load-model writes it: a datetime column (UTC, on the 2019 calendar),
@@ -334,7 +348,10 @@ with ACORN's IESO series five hours later, but its weekends fall where a year st
 and its daily means follow the network's days of 2012 much less closely than the US zones' do. The factors still give
 ACORN's IESO load GenX's monthly energy, but GenX's IESO days do not correspond to 2012's.
 """
-function genx_factors(case_dir::AbstractString, neighbor_load::AbstractString)
+function genx_factors(case_dir::AbstractString, neighbor_load::AbstractString; additive=String[])
+    unknown = setdiff(additive, first.(NEIGHBOR_BUSES))
+    isempty(unknown) || throw(ArgumentError("additive growth for $(join(unknown, ", ")), which are not neighbor " *
+                                            "regions; the regions are $(join(first.(NEIGHBOR_BUSES), ", "))"))
     path = joinpath(case_dir, "system", "Demand_data.csv")
     demand = read_table(path)
     nrow(demand) == 8760 ||
@@ -345,6 +362,7 @@ function genx_factors(case_dir::AbstractString, neighbor_load::AbstractString)
     month = [Dates.month(Date(s[1:10])) for s in load.datetime]
     sort(unique(month)) == 1:12 || throw(ArgumentError("$neighbor_load does not cover the 12 months"))
     out = DataFrame(region=String[], month=Int[], factor=Float64[])
+    add_mw = Float64[]
     for (region, _) in NEIGHBOR_BUSES
         region in names(load) || throw(ArgumentError("$neighbor_load has no column $region"))
         network = float_column(load[!, region])
@@ -361,8 +379,21 @@ function genx_factors(case_dir::AbstractString, neighbor_load::AbstractString)
         all(x -> isfinite(x) && x > 0, f) ||
             throw(ArgumentError("$region's monthly factors from GenX's demand are not all positive: " *
                                 join(f, ", ")))
-        append!(out, DataFrame(region=region, month=1:12, factor=round.(f .* 10000.0) ./ 10000.0))
+        if region in additive
+            add = [round((sum(gx[month .== m]) - sum(network[month .== m])) / count(==(m), month); digits=1)
+                   for m in 1:12]
+            low = [minimum(network[month .== m]) + add[m] for m in 1:12]
+            all(>=(0), low) ||
+                throw(ArgumentError("$region's growth to GenX's demand, added to its load, makes the load in 2012 " *
+                                    "weather negative in months $(join(findall(<(0), low), ", "))"))
+            append!(out, DataFrame(region=region, month=1:12, factor=1.0))
+            append!(add_mw, add)
+        else
+            append!(out, DataFrame(region=region, month=1:12, factor=round.(f .* 10000.0) ./ 10000.0))
+            append!(add_mw, zeros(12))
+        end
     end
+    isempty(additive) || (out.add_mw = add_mw)
     return out
 end
 
@@ -521,7 +552,8 @@ Writes to <run_dir>/config/neighbors/:
   each region's factors scale New York's growth in other load, ResStock and ComStock by the region's EFS growth in
   them relative to New York's; IESO, which EFS does not cover, takes New York's factors. With `growth` a `GenXGrowth`,
   the file has the same columns, and each region's factors scale its network load in 2012 weather to the GenX case's
-  demand in each month (`genx_factors`); `load_dir` and `years` are then not used.
+  demand in each month (`genx_factors`); `load_dir` and `years` are then not used. If the `GenXGrowth` makes some
+  regions' growth additive, the file also has the column add_mw (`genx_factors`).
 
 Technologies that fit none of these files, such as rooftop PV and flexible demand, are left out and listed in the
 summary. A file with no units holds only an empty line, without a header.

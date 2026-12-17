@@ -285,6 +285,10 @@ function cli_settings(; testing::Bool=false)
                    "region's own, scaling its network load to the GenX case's demand month by month)"
         "--neighbor-load"
             help = "the neighbors' network load in 2012 weather (neighbor_load_2012.csv), for --growth genx"
+        "--additive-growth"
+            default = ""
+            help = "regions, separated by commas, whose growth to GenX's demand is added to their load as a constant " *
+                   "MW in each month (monthly_factors.csv's add_mw) instead of scaling it, for --growth genx"
         "--efs-dir"
             help = "EFS profiles by state (efs_<electrification>_<technology>_<state>.csv, as ny-load-model's " *
                    "download_efs writes them), for --growth efs"
@@ -351,7 +355,10 @@ function run_command(args::AbstractVector{<:AbstractString}; testing::Bool=false
             case === nothing && throw(ArgumentError("--growth genx needs the GenX case, for its demand: --case, or " *
                                                     "--genx as a case directory"))
             a["neighbor-load"] === nothing && throw(ArgumentError("--growth genx needs --neighbor-load"))
-            growth = GenXGrowth(case, a["neighbor-load"])
+            additive = filter(!isempty, strip.(split(a["additive-growth"], ",")))
+            growth = GenXGrowth(case, a["neighbor-load"]; additive)
+        elseif !isempty(a["additive-growth"])
+            throw(ArgumentError("--additive-growth needs --growth genx"))
         end
         build_neighbors(a["genx"], a["run"]; mga=a["mga"], iteration=a["iteration"], case_id=a["case-id"],
                         load_dir=a["load-dir"], years=year_range(a["years"]), bus_shares=a["bus-shares"],

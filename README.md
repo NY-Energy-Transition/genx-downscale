@@ -296,6 +296,39 @@ combined cycles become one unit and its gas combustion turbines another. Gas ste
 technology and bus. With `bus`, it has one unit per bus, named like `PJM_Rest_storage_134` (`merge_storage`), with the
 bus's summed power and energy.
 
+`--restore-retired` lists regions (separated by commas) whose resources keep the capacity GenX retired: each takes
+EndCap + RetCap from the combined table, and storage EndEnergyCap + RetEnergyCap. GenX can retire IESO's gas but build
+nothing in IESO, so its solutions differ in how much Ontario gas they retire; restored, every solution has the same
+Ontario fleet.
+
+`--firm <file.json>` adds combustion turbines to regions whose capacity credit falls short of a requirement
+(`FirmCapacity`). The file maps each region to a table with these keys:
+- requirement_mw: the capacity credit (MW) the region needs in every season;
+- credit: each season's credit for each kind of resource (nuclear, gas, hydrogen, biomass, coal, wind, solar, hydro or
+  storage), as a fraction of its capacity;
+- credit_mw (optional): kinds credited with a fixed MW in a season instead, such as hydro, whose output ACORN takes
+  from observed generation, or imports, which the solution does not hold;
+- fuel (optional): gas (the default), hydrogen or rng;
+- fuel_price (optional): in $/MMBtu, for hydrogen or rng.
+
+```json
+{"IESO": {"requirement_mw": 35000, "fuel": "gas",
+          "credit": {"summer": {"nuclear": 0.94, "gas": 0.94, "hydrogen": 0.94, "biomass": 0.98, "wind": 0.13,
+                                "solar": 0.24, "storage": 0.5},
+                     "winter": {"nuclear": 0.94, "gas": 0.94, "hydrogen": 0.94, "biomass": 0.98, "wind": 0.27,
+                                "solar": 0, "storage": 0.5}},
+          "credit_mw": {"summer": {"hydro": 6500, "imports": 300}, "winter": {"hydro": 7200, "imports": 60}}}}
+```
+
+The region gets enough turbines, whatever their fuel, to cover each season's shortfall at that season's gas credit,
+rounded up to a whole MW. They are split over its buses like its load, named like `IESO_added_gas_ct_102` and given
+the heat rate of a new F-frame gas turbine (9.7 MMBtu/MWh). Gas turbines take the region's gas price column. Hydrogen
+turbines have a constant cost of the heat rate times fuel_price, or times the GenX case's hydrogen price without it;
+rng turbines (renewable natural gas) need fuel_price. From NY-Energy-Transition/ACORN.jl#71 on, ACORN
+counts the rng turbines' CO2 as biogenic. It counts the hydrogen turbines' fuel as it does GenX's hydrogen units': as
+hydrogen, with no CO2, or as rng when ACORN's option hydrogen_fuel is "rng". `--thermal type` does not merge the added
+turbines, and the summary's added_mw gives their MW.
+
 The regions' hydrogen units are priced as New York's are, at heat rate times hydrogen price with no variable O&M, but
 with their GenX resources' heat rates (`resources/Thermal.csv`) and the GenX case's hydrogen price
 (`system/Fuels_data.csv`); New York's units all take 6.08 MMBtu/MWh. The regions' nuclear units are priced as `build`

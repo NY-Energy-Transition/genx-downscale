@@ -420,6 +420,31 @@ end
         written = nb_read(run8, "monthly_factors.csv")
         @test names(written) == ["region", "month", "factor"] && written.factor == f.factor
 
+        # PJM_Rest's growth added: a factor of 1 and the month's mean growth as add_mw (0 for the other regions), so
+        # the load of 2012 still adds up to GenX's demand in each month, with the network's hourly swings
+        fa = G.genx_factors(gx.case, gx.load; additive=["PJM_Rest"])
+        rest = fa.region .== "PJM_Rest"
+        @test names(fa) == ["region", "month", "factor", "add_mw"]
+        @test all(==(1.0), fa.factor[rest]) && fa.factor[.!rest] == f.factor[.!rest] && all(==(0.0), fa.add_mw[.!rest])
+        @test fa.add_mw[rest] ≈ [round(4000 * (1 + 11.5 / 24) * ((4 + m) / 10 - 1); digits=1) for m in 1:12]
+        add = Dict(r.month => r.add_mw for r in eachrow(fa[rest, :]))
+        added = load.PJM_Rest .+ [add[m] for m in month]
+        @test all(abs(sum(added[month .== m]) - sum(demand.Demand_MW_z11[month .== m])) <= 0.05 * count(==(m), month)
+                  for m in 1:12)
+        @test maximum(added) - minimum(added) < maximum(demand.Demand_MW_z11) - minimum(demand.Demand_MW_z11)
+        growth = G.GenXGrowth(gx.case, gx.load; additive=["PJM_Rest"])
+        @test G.monthly_factors(joinpath(dirname(run8), "absent"), NB_SCALING, Int[]; growth) == fa
+        redirect_stdout(() -> build_neighbors(fx8.table, run8; load_dir=fx8.load_dir, years=[2001], growth,
+                                              genx_case=fx8.case), devnull)
+        @test nb_read(run8, "monthly_factors.csv").add_mw == fa.add_mw
+        @test throws(() -> G.genx_factors(gx.case, gx.load; additive=["PJM"]), ArgumentError,
+                     "additive growth for PJM, which are not neighbor regions")
+        # IESO's January demand in the fixture is 0.3 of its network load: adding the difference makes the load at
+        # night negative
+        @test throws(() -> G.genx_factors(gx.case, gx.load; additive=["IESO"]), ArgumentError,
+                     "IESO's growth to GenX's demand, added to its load, makes the load in 2012 weather negative " *
+                     "in months 1")
+
         # a case with representative periods, a missing zone or region, and demand of 0
         short = genx_demand_fixture(mktempdir(); hours=8736)
         @test throws(() -> G.genx_factors(short.case, gx.load), ArgumentError, "has 8736 hours, not 8760")

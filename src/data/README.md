@@ -21,7 +21,7 @@ Reference data for the package's functions (files in `src/`).
   before using another GenX network. GenX's two lines to PJM_Rest, from A and C&E, go to ACORN's two western PJM
   Sources, bus 66 (WATERCURE, whose branch runs to Homer City) and bus 67 (WRHL, whose branch runs to East Towanda, bus
   138 or `E TOMANO` in `bus_config.csv`), in proportion to their static limits (315 and 660 MW). The fixed limits are
-  for the three PJM ties that GenX's network lacks (decision of 2026-12-14 in `docs/design.md`). HTP has 915 MW, from
+  for the three PJM ties that GenX's network lacks (`docs/design.md`, "PJM ties"). HTP has 915 MW, from
   NYSERDA's expansion plan, for imports only; NYISO's Technical Bulletin 223 (recertified 2026-09-08) gives HTP 660 MW
   and says it carries imports only. Linden VFT has 315 MW and Ramapo (bus 75) 1,000 MW, each in both directions. HTP and
   Linden VFT share ACORN's Source at bus 81, which imports up to 1,230 MW and exports up to 315 MW.
@@ -43,8 +43,9 @@ Reference data for the package's functions (files in `src/`).
   is named by its GenX zone and covers that zone's NYISO load zones), and the table says where it goes: `build` splits
   each GenX offshore wind cluster over its pool's rows in proportion to `mw`, one unit per cluster and row, places those
   units at the row's `bus_id` and gives them the row's `latitude` and `longitude` for the weather series. Projects with
-  canceled contracts or without an award are left out (decision of 2026-12-14 in `docs/design.md`). Written for this
-  package on 2026-12-14 from the sources below; the `source` column says which source gives each row's POI and `mw`.
+  canceled contracts or without an award are left out (`docs/design.md`, "Decisions on offshore wind and missing ties").
+  Written for this package on 2026-12-14 from the sources below; the `source` column says which source gives each row's
+  POI and `mw`.
   - `latitude`, `longitude`: the area-weighted centroid of the lease area, computed on a local equirectangular
     projection, from BOEM's Offshore Wind Lease Outlines layer
     (https://services7.arcgis.com/G5Ma95RzqJRPKsWL/ArcGIS/rest/services/Wind_Lease_Boundaries__BOEM_/FeatureServer/8,
@@ -81,7 +82,7 @@ Reference data for the package's functions (files in `src/`).
   them as `floor_practice` and `floor_engineering` (`nuclear_floors` in `floors.jl`). `floor_practice` is taken from how
   nuclear stations are run, and `floor_engineering` is set by reactor design. A region's floor is the mean of its rows
   weighted by `mw`; the row without `mw` stands for the rest of the region's nuclear capacity in the GenX solution.
-  Written for this package on 2026-12-16 (decision of 2026-12-16 in `docs/design.md`); the `source` column abbreviates
+  Written for this package on 2026-12-16 (`docs/design.md`, "Nuclear output floors"); the `source` column abbreviates
   the sources below.
   - Light-water reactors (New York, ISO-NE and PJM): `floor_practice` 0.6 follows Bruce, Ontario's load-following
     station, whose units can cut output by up to 300 MW each by bypassing steam around the turbine while the reactor

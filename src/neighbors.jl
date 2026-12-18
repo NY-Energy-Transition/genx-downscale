@@ -22,9 +22,9 @@ Thermal technologies: (pattern found in the technology name, (UnitType, FuelType
 column, constant marginal cost COST_1 in \$/MWh)), tried in order. The column "gas" stands for the region's gas column
 (`NEIGHBOR_GAS_COLUMN`), and `nothing` for none. Hydrogen and nuclear units have no heat rate, fuel price column or cost
 here (`nothing`); `build_neighbors` takes each one's heat rate from its GenX resource. A hydrogen unit's COST_1 is that
-heat rate times the GenX case's hydrogen price (`hydrogen_costs`; decision of 2026-12-14 in docs/design.md), and a
+heat rate times the GenX case's hydrogen price (`hydrogen_costs`; docs/design.md, "Neighbors' hydrogen"), and a
 nuclear unit's is GenX's fuel price times heat rate plus variable O&M, as for New York's (`nuclear_costs`). The other
-values are not GenX's: they are those of neighbors.py, the script `build_neighbors` ports (written on 2026-12-13 for a
+values are not GenX's: they are those of neighbors.py, the script `build_neighbors` ports (written for a
 set of test runs), which does not give their source.
 """
 const NEIGHBOR_THERMAL = [

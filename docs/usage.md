@@ -28,7 +28,7 @@ file, or an MGA study's `MGA_Combined_Results/combined_network_expansion_multIte
 the same options as `--genx`. When `--transmission` is a file rather than a case directory, `--network` gives GenX's
 `Network.csv` or the case directory that holds it.
 
-In [vsrikrish/ny-energy-transition](https://github.com/vsrikrish/ny-energy-transition), the repository of experiments
+In [ny-energy-transition](https://github.com/vsrikrish/ny-energy-transition), the repository of experiments
 that use the package, `workflow/get_genx.sh` copies the least-cost Current Policy case and the study's MGA tables from
 two shared Google Drive folders.
 
@@ -99,12 +99,12 @@ lists the limits changed.
 
 GenX's network has no line for three of the ties between PJM and New York: the Hudson Transmission Project (HTP) and the
 Linden VFT into J, and the Ramapo tie into G-I. `ties` gives their Sources fixed limits in every hour instead of GenX's
-flows, from the columns `fixed_import_mw` and `fixed_export_mw` of `src/data/genx_tie_map.csv` (decision of 2026-12-14
-in `docs/design.md`). `PJM_HTP_VFT` at bus 81 imports up to 1,230 MW (HTP's 915 MW, imports only, and Linden VFT's 315
-MW) and exports up to 315 MW. `PJM` at bus 75 (Ramapo) carries up to 1,000 MW each way. The flows on GenX's two lines to
-PJM_Rest, from A and C&E, go to ACORN's two western PJM Sources, at buses 66 and 67, in proportion to their static
-limits (315 and 660 MW). For a sensitivity run, `--fixed-cap SOURCE=MW` sets one Source's cap in both directions in
-every hour, in place of GenX's flows or the tie map's fixed limits.
+flows, from the columns `fixed_import_mw` and `fixed_export_mw` of `src/data/genx_tie_map.csv` (`docs/design.md`, "PJM
+ties"). `PJM_HTP_VFT` at bus 81 imports up to 1,230 MW (HTP's 915 MW, imports only, and Linden VFT's 315 MW) and exports
+up to 315 MW. `PJM` at bus 75 (Ramapo) carries up to 1,000 MW each way. The flows on GenX's two lines to PJM_Rest, from
+A and C&E, go to ACORN's two western PJM Sources, at buses 66 and 67, in proportion to their static limits (315 and 660
+MW). For a sensitivity run, `--fixed-cap SOURCE=MW` sets one Source's cap in both directions in every hour, in place of
+GenX's flows or the tie map's fixed limits.
 
 ## neighbors
 

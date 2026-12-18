@@ -54,9 +54,9 @@ those columns, and `genx_lc.sh` reports `config/gen/thermal_config.csv` and `con
 different. The fixture's GenX case has the `resources/Thermal.csv` and `system/Fuels_data.csv` that `build` reads for
 the nuclear costs.
 
-Gas retirement, gas duplication and nuclear retirement differ from the Python version's (decisions of 2026-12-16 in
-`docs/design.md`). A gas or nuclear unit is retired, or a drawn gas unit copied, only if that brings its pool closer to
-GenX's capacity; the Python version retired units until the excess was covered and copied drawn units until the
+Gas retirement, gas duplication and nuclear retirement differ from the Python version's (`docs/design.md`, "Rules added
+while implementing"). A gas or nuclear unit is retired, or a drawn gas unit copied, only if that brings its pool closer
+to GenX's capacity; the Python version retired units until the excess was covered and copied drawn units until the
 shortfall was covered. With a given seed the draws are the Python version's until a pool first draws a different number
 of times, more where a drawn unit is not copied and fewer where copying stops before the Python version's last draw, and
 the pools after it can then draw other units. The parity manifest and the copies in `test/parity/python/` hold the Julia
@@ -72,9 +72,9 @@ so the recorded outputs hold for that platform; a build on Linux has not been co
 group follow pandas 3.1.2, so a Python build with another pandas version can differ from the recorded outputs in the
 last digits.
 
-`neighbors` does not come from the Python package. It ports `neighbors.py`, a script written on 2026-12-13 for a set of
-61 test runs (the least-cost solution and the Min and Max solutions at Iter 1 to 30 of the inputs_p3 base study). On
-those runs, with load series from 1982 to 2019, it wrote the same six files as the script, byte for byte. Two
-decisions of 2026-12-14 (`docs/design.md`) make its output differ from the script's: PJM_East and PJM_Rest are separate
-regions, where the script summed them as PJM, and hydrogen units take their heat rates and costs from the GenX case.
-The script and the comparison are not in this repository.
+`neighbors` does not come from the Python package. It ports `neighbors.py`, a script written for a set of 61 test runs
+(the least-cost solution and the Min and Max solutions at Iter 1 to 30 of the inputs_p3 base study). On those runs, with
+load series from 1982 to 2019, it wrote the same six files as the script, byte for byte. Two rules in `docs/design.md`
+("PJM_East and PJM_Rest" and "Neighbors' hydrogen") make its output differ from the script's: PJM_East and PJM_Rest are
+separate regions, where the script summed them as PJM, and hydrogen units take their heat rates and costs from the GenX
+case. The script and the comparison are not in this repository.

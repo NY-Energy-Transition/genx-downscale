@@ -1,20 +1,19 @@
 # Place one GenX solution's New York capacity, other than gas (gas.jl), at the buses of an ACORN run.
 #
-# Rules (2026-12-07, 2026-12-08 and 2026-12-13; docs/design.md separates Vivek Srikrishnan's decisions from the rules
-# added while implementing them):
+# Rules (docs/design.md separates the decisions from the rules added while implementing them):
 #
 # - Every unit sits at a bus of the reference run (the ACORN run a new run starts from, such as test_run) and takes the
 #   bus's coordinates. There are two exceptions. Each new wind or solar unit placed from GenX's candidate project areas
 #   (CPAs) takes, for the weather series, the capacity-weighted centroid of its cluster's CPAs assigned to its bus.
 #   Each offshore wind unit at a lease site takes the centroid of the lease area.
-# - Offshore wind (2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's lease sites in
+# - Offshore wind: each GenX offshore wind cluster in a pool is split over the pool's lease sites in
 #   data/offshore_sites.csv (the projects with a contract or in operation), in proportion to the sites' mw column.
 #   GenX's capacity sets each pool's total; the sites only say where it goes. Each site's unit sits at the bus of its
 #   point of interconnection. GenX offshore wind in a pool with no lease site is an error. Without a sites table,
 #   offshore wind is spread like the other wind (the rule for other wind and utility solar, below).
 # - Storage, distributed solar (distributed_generation and rooftop PV) and hydrogen, retrofits included, are spread
 #   over each pool's buses in proportion to their baseline load (split_by_bus_load). Buses with no baseline load get
-#   none. With within_zone="anchor", the rules of 2026-12-08 apply instead: storage and distributed solar go to each
+#   none. With within_zone="anchor", storage and distributed solar instead go to each
 #   zone's bus with the largest baseline load (split_by_zone_load), and hydrogen goes to the buses of its matched gas
 #   units (below).
 # - New utility solar and onshore wind with CPA output: CPAs in other states are dropped, each cluster's CPAs in New
@@ -49,7 +48,7 @@
 const MIN_MW = 0.01
 """NIAGARA W (Lewiston) and NEW SEATHED (Blenheim-Gilboa), as in test_run."""
 const PUMPED_HYDRO_BUS = Dict("A" => 54, "F" => 40)
-"""MMBtu/MWh, chosen 2026-12-08 (docs/design.md): test_run's value, and the value that FULL_SIMULATION.jl's
+"""MMBtu/MWh (docs/design.md): test_run's value, and the value that FULL_SIMULATION.jl's
 commented-out parameters cite from GenX's Thermal.csv (FULL_SIMULATION.jl's header comment says 6.38)."""
 const HYDROGEN_HEAT_RATE = 6.08
 """\$/MMBtu, GenX Fuels_data.csv as cited in FULL_SIMULATION.jl."""

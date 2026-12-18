@@ -364,7 +364,7 @@ GenX left unchanged (StartCap = EndCap).
   with New York's efficiency and costs, so no other parameter is merged. For the least-cost solution, 28 units become
   11. `units` stays the default.
 - Neighbors' load from GenX's demand (decision of 2026-12-16): `--growth genx` scales each region's network load
-  (ny-load-model's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's demand in the region's zone,
+  (NYLoadModel.jl's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's demand in the region's zone,
   month by month; other weather years keep the network's variation with temperature. factor_r(m) is GenX's demand in
   month m over the network load in 2012 weather, both summed over the same hours (`genx_factors`), so in 2012 weather
   the load equals GenX's demand in each month. New York's load is fitted to GenX's demand the same way, but over the

@@ -1,4 +1,4 @@
-# EFS growth by region, from synthetic state files in the format of ny-load-model's download_efs.
+# EFS growth by region, from synthetic state files in the format of NYLoadModel.jl's download_efs.
 
 """Write one state's EFS file in `dir`: two hours a year, with each hour's load (MW) by (sector, subsector) from
 `load(y)`."""
@@ -30,7 +30,7 @@ const INDUSTRY, COM_OTHER = ("Industrial", "other"), ("Commercial", "other")
     @test collect(g[2, ["other", "res", "com", "ev"]]) ≈ [0.1, 0.0, 0.0, 0.05]
 
     @test throws(() -> G.efs_growth(dir, "High", "Moderate", 2040; states=["R1" => ["AA", "CC"]]), ArgumentError,
-                 "efs_high_moderate_cc.csv: ny-load-model's download_efs writes it")
+                 "efs_high_moderate_cc.csv: NYLoadModel.jl's download_efs writes it")
     @test throws(() -> G.efs_growth(dir, "High", "Moderate", 2030), ArgumentError, "has no year 2030")
     @test throws(() -> G.efs_growth(dir, "High", "Moderate", 2018), ArgumentError, "are both 2018")
     # the study's regions: whole states, with no fractions, and none for IESO

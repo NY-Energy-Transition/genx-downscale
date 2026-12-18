@@ -1,6 +1,6 @@
 # GenXTools against the Python package on the synthetic fixture: every output of every case in parity/cases.txt must
 # be the same bytes as the Python package wrote (parity/python/manifest.txt, made by parity/record_python.sh), apart
-# from the departures that README.md's "Parity with the Python version" lists, whose entries hold this version's.
+# from the departures that docs/parity.md lists, whose entries hold this version's.
 
 include(joinpath(@__DIR__, "parity", "fixture.jl"))
 include(joinpath(@__DIR__, "parity", "parity.jl"))

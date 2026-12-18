@@ -16,6 +16,36 @@ Terms used below:
 - A CPA is a candidate project area in GenX's downscaling of new wind and solar; MGA is modeling to generate
   alternatives.
 
+## Differences from acorn-julia
+
+The package follows acorn-julia's coupling of GenX to ACORN
+([srikrishnan-lab/acorn-julia](https://github.com/srikrishnan-lab/acorn-julia), `src/python/prepare_inputs.py` and
+the `runs/*/construct_inputs.ipynb` notebooks), with these differences:
+- every random step takes a seed;
+- every GenX technology has a named class, and an unknown one is an error (acorn-julia's `resource_mapping` puts
+  hydrogen, rooftop PV and three of GenX's five flexible-demand technologies in "other", and its notebook builds no
+  inputs from these or from its water_heating and transportation classes). Here hydrogen gets units and rooftop PV
+  counts as distributed solar;
+- gas units are retired oldest first, by NYISO Gold Book in-service date, across each GenX zone (C&E and G-I as one
+  pool each). acorn-julia retires the highest-cost units after splitting the combined zones by existing gas capacity;
+  both are available (`--method highest_cost_first`, `--split-combined`);
+- a gas unit is retired only if retiring it brings its pool's gas capacity closer to GenX's, so a pool keeps a large
+  unit when retiring it would leave the pool further below GenX's capacity than keeping it leaves the pool above.
+  acorn-julia retires units until the retired capacity covers the excess, so the last unit it retires can take the pool
+  below GenX's capacity by up to that unit's size. Where GenX has more gas than a pool's units, units are drawn at
+  random and a drawn unit is copied only if that brings the pool closer to GenX's capacity. acorn-julia copies drawn
+  units until the shortfall is covered, so the last copy can take the pool above GenX's capacity by up to that unit's
+  size;
+- for new onshore wind and utility solar, each candidate project area (CPA) of a cluster that lies in New York
+  becomes a site, and the cluster's New York CPAs are scaled to sum to its capacity; acorn-julia keeps only the first
+  CPA of each utility solar cluster, so the whole cluster sits at one point, and builds no new onshore wind;
+- the nearest bus is found by great-circle distance with latitude and longitude in the right order, and a pool with
+  no bus is an error (acorn-julia uses Euclidean distance on longitude and latitude, and drops such sites silently);
+- units sit at bus coordinates rather than at random points inside zone polygons (wind and solar placed from CPAs
+  take the capacity-weighted centroid of their CPAs as coordinates for the weather series), so the package does not
+  need geopandas or the NYISO zone shapefile;
+- it reads a GenX case directory as well as the combined table of an MGA (modeling to generate alternatives) study.
+
 ## What ACORN reads
 
 | File (`config/gen/`) | Columns ACORN uses | GenX class |
@@ -386,7 +416,7 @@ GenX left unchanged (StartCap = EndCap).
 
 Vivek Srikrishnan decided on 2026-12-13 to build every tool in Julia, so the Python package `genx_tools` became
 the Julia package GenXTools. The port had to write the same files as the Python version, byte for byte, for the
-genx_lc run and for the synthetic parity cases in `test/parity/` (README, "Parity with the Python version"); the checks
+genx_lc run and for the synthetic parity cases in `test/parity/` (`docs/parity.md`); the checks
 ran on macOS on Apple silicon. Matching bytes rather than values within a tolerance needed these choices:
 - Random draws reproduce numpy's `default_rng(seed)` (`src/nprandom.jl`), not Julia's generators, so that with a given
   seed the Julia version retires, duplicates and samples the gas units the Python version did, and runs built before the

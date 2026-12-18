@@ -1,4 +1,4 @@
-# The parity cases of cases.txt: reading them and listing their outputs ("Parity with the Python version" in README.md).
+# The parity cases of cases.txt: reading them and listing their outputs (docs/parity.md).
 
 module Parity
 

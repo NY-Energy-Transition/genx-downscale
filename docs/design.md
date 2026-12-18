@@ -1,12 +1,12 @@
 # Design of the siting modules
 
-Written on 2026-12-07, before `buses`, `cpa`, `siting`, `build` and `series` existed. For each kind of resource it gives
-what acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what ACORN.jl's
-`test_run` contains, and the rule first proposed. Some of those proposals were replaced (storage and offshore wind,
-for instance). The last seven sections record Vivek Srikrishnan's decisions, a proposal for flexible demand, the rules
-added while implementing them, and the port to Julia; the header comment of `src/siting.jl` states the rules as
-implemented. Until 2026-12-13 ACORN.jl was named sienna_ny and the package was in Python. The sections written before
-the port keep the old names: sienna_ny for ACORN.jl, and `siting.py` and `gas.py` for `src/siting.jl` and `src/gas.jl`.
+Written before `buses`, `cpa`, `siting`, `build` and `series` existed. For each kind of resource it gives what
+acorn-julia does (`runs/mod_RE_mod_elec_iter0/construct_inputs.ipynb` and `src/python/`), what ACORN.jl's `test_run`
+contains, and the rule first proposed. Some of those proposals were replaced (storage and offshore wind, for instance).
+The last seven sections record the decisions, a proposal for flexible demand, the rules added while implementing them,
+and the port to Julia; the header comment of `src/siting.jl` states the rules as implemented. ACORN.jl was formerly
+named sienna_ny, and the package was first written in Python. The sections written before the port keep the old names:
+sienna_ny for ACORN.jl, and `siting.py` and `gas.py` for `src/siting.jl` and `src/gas.jl`.
 
 Terms used below:
 - A pool is named by its GenX zone and covers that zone's NYISO load zones: C&E covers C and E, G-I covers G, H and I,
@@ -19,7 +19,7 @@ Terms used below:
 ## Differences from acorn-julia
 
 The package follows acorn-julia's coupling of GenX to ACORN
-([srikrishnan-lab/acorn-julia](https://github.com/srikrishnan-lab/acorn-julia), `src/python/prepare_inputs.py` and
+([acorn-julia](https://github.com/srikrishnan-lab/acorn-julia), `src/python/prepare_inputs.py` and
 the `runs/*/construct_inputs.ipynb` notebooks), with these differences:
 - every random step takes a seed;
 - every GenX technology has a named class, and an unknown one is an error (acorn-julia's `resource_mapping` puts
@@ -143,7 +143,7 @@ Random points inside zones need the NYISO load-zone polygons (acorn-julia's `NYI
 geopandas. To avoid a geopandas dependency, sampling could instead draw from the bus coordinates of each zone, or the
 polygons could be an optional extra.
 
-## Decisions (Vivek Srikrishnan, 2026-12-07)
+## Decisions on siting
 
 1. Units sit at bus coordinates, not at random points inside zone polygons.
 2. Hydrogen goes to the locations of retired gas units, with either their heat rate or the value in sienna_ny's
@@ -158,7 +158,7 @@ polygons could be an optional extra.
 8. Luan Brito built test_run's GenX-derived configs; which GenX solution they came from is not known.
 9. Pumped hydro in F stays at bus 40, as in test_run; which of F's buses it uses matters little.
 
-## Decisions (Vivek Srikrishnan, 2026-12-08)
+## Decisions on heat rates, gas, biomass and flexible demand
 
 1. Hydrogen units use a heat rate of 6.08 MMBtu/MWh, the value in `FULL_SIMULATION.jl`'s commented-out parameters
    and in test_run. The file's header comment gives 6.38 MMBtu/MWh for combined cycle.
@@ -166,24 +166,24 @@ polygons could be an optional extra.
    than GenX, J 352 MW less, and B none of GenX's 16 MW). GenX does not compute capital costs for individual units,
    so the difference is accepted.
 3. Biomass (171 MW in the least-cost case) is left out because it is small.
-4. Flexible demand (1,219 MW in the least-cost case) needs a plan; see the proposal below. Later the same day: it
-   will be a virtual battery (item 3 below), built on a later fork of sienna_ny, not this one.
+4. Flexible demand (1,219 MW in the least-cost case) will be a virtual battery (the proposal below, item 3), built on a
+   later fork of sienna_ny, not this one.
 
-## Decision (Vivek Srikrishnan, 2026-12-13)
+## Decision on new generation within a zone
 
 1. Hydrogen, or other new generation, is distributed within a zone in proportion to load. GenX says only which zone
    the capacity is in; test_run's placement of all of zone J's hydrogen (6,855 MW) at bus 81, where no plant stood
    historically, is arbitrary.
 
-## Decision (Vivek Srikrishnan, 2026-12-14)
+## Decisions on offshore wind and missing ties
 
 1. Offshore wind takes its weather series from the lease areas of the projects whose points of interconnection are in
    zone J or K and that have a contract or are operating: Empire Wind 1 (point of interconnection in J), Sunrise Wind
    and South Fork Wind (in K). Each unit sits at the ACORN bus of its project's point of interconnection.
 2. Only GenX's offshore wind capacities are used: GenX sets each pool's total, and the table of lease sites only says
    where it goes. So projects with canceled contracts or without an award are left out of the table.
-3. The specific sites matter little: Vivek's group found that the location of offshore wind had little effect on prices
-   and load shedding (Kabir et al., 2024), and tests in acorn-julia showed little sensitivity to the offshore sites'
+3. The specific sites matter little: Kabir et al. (2024) found that the location of offshore wind had little effect on
+   prices and load shedding, and tests in acorn-julia showed little sensitivity to the offshore sites'
    coordinates.
 
    Kabir, E., Srikrishnan, V., Liu, M. V., Steinschneider, S., & Anderson, C. L. (2024). Quantifying the impact of
@@ -224,20 +224,20 @@ GenX left unchanged (StartCap = EndCap).
      representation but needs a new device model in ACORN.
 4. Run one year with flexible demand and the same year without it, and compare load shedding and hydrogen use.
 
-## Rules added while implementing (not yet reviewed)
+## Rules added while implementing
 
-- Wind and solar placed from CPAs keep the capacity-weighted centroid of their cluster's CPAs at each bus as
-  coordinates for the weather series, instead of the bus's.
-- With CPA output, each CPA goes to its nearest bus in its pool. Clusters with no CPA in New York and existing wind
-  and solar are spread in proportion to the reference run's capacity of that kind in the pool, or evenly where it has
-  none. So is offshore wind under `--offshore-sites none` (GenX's CPA table has no offshore clusters), which leaves it
-  at onshore bus coordinates.
-- Offshore wind (decision of 2026-12-14): each GenX offshore wind cluster in a pool is split over the pool's rows of
-  `src/data/offshore_sites.csv` in proportion to their `mw`, one unit per cluster and site, named
+- Wind and solar placed from CPAs keep the capacity-weighted centroid of their cluster's CPAs at each bus as coordinates
+  for the weather series, instead of the bus's. This rule has not been reviewed.
+- With CPA output, each CPA goes to its nearest bus in its pool. Clusters with no CPA in New York and existing wind and
+  solar are spread in proportion to the reference run's capacity of that kind in the pool, or evenly where it has none.
+  So is offshore wind under `--offshore-sites none` (GenX's CPA table has no offshore clusters), which leaves it at
+  onshore bus coordinates. These rules have not been reviewed.
+- Offshore wind ("Decisions on offshore wind and missing ties"): each GenX offshore wind cluster in a pool is split over
+  the pool's rows of `src/data/offshore_sites.csv` in proportion to their `mw`, one unit per cluster and site, named
   `<technology>_<site>`. `src/data/README.md` gives the table's sources.
-  - J has one site, Empire Wind 1 at bus 81, so all of J's offshore wind goes there: 6,048.7 MW in the least-cost
-    case, where test_run has 3,024 MW at each of buses 81 and 82. Decision 3 of 2026-12-07 records that buses matter
-    less than zones, because the interface limits are the main binding constraints.
+  - J has one site, Empire Wind 1 at bus 81, so all of J's offshore wind goes there: 6,048.7 MW in the least-cost case,
+    where test_run has 3,024 MW at each of buses 81 and 82. Buses matter less than zones, because the interface limits
+    are the main binding constraints ("Decisions on siting", item 3).
   - K's two sites, Sunrise Wind (924 MW) and South Fork Wind (132 MW), both go to bus 80, so the split by `mw`
     only decides how much of K's offshore wind takes each lease area's weather. The least-cost case has no offshore
     wind in K.
@@ -246,50 +246,51 @@ GenX left unchanged (StartCap = EndCap).
   - GenX offshore wind in a pool with no site is an error, as is a site whose bus is not one of the run's buses in
     the site's pool.
 - Storage, distributed solar and hydrogen are spread over each pool's buses in proportion to their baseline load
-  (decision of 2026-12-13). This replaces the location in decision 2 of 2026-12-07 (the retired gas units' buses) and
-  the largest-load bus for storage and distributed solar; the matching to gas units in that decision is kept for the
-  heat rate. Each bus gets its baseline load's share of the pool's, which splits the capacity across the pool's NYISO
-  zones by their load and, within each zone, across its buses by the buses' load. Buses with no baseline load get
-  none. The decision names hydrogen and other new generation; storage and distributed solar get the same split,
-  although all 8,971 MW of distributed solar in the least-cost case is existing capacity. New nuclear stays one plant
-  per pool, at the bus given below, and wind and solar keep the rules above. Battery technologies stay separate units,
-  so each keeps its duration.
-- Each hydrogen technology in a pool is still matched to gas units, for the report and for
-  `--hydrogen-heat-rate plant`. A retrofit is matched to the gas units gas.py retires in the pool. New hydrogen, and
-  retrofits in a pool where no gas retires, are matched to gas units sampled from the existing fleet: first units of
-  the technology's type (combined cycle, or combustion turbines and jet engines) in the pool, then any gas units in
-  the pool, then units elsewhere in New York. New hydrogen is matched to sampled units in every pool, including pools
-  where gas retires; decision 2 of 2026-12-07 sampled only where no gas retires. Every hydrogen unit has a heat rate
-  of 6.08 MMBtu/MWh (decision of 2026-12-08), or, with `--hydrogen-heat-rate plant`, the capacity-weighted heat rate
-  of the matched units.
-- Gas retirement (decision of 2026-12-16): gas units are still retired whole and in order (oldest first by default),
-  but a unit is retired only if retiring it brings its pool's gas capacity closer to GenX's; otherwise it stays, and the
-  next unit is considered. gas.py retired units in order until the retired capacity covered the excess, so the last unit
-  retired could take the pool below GenX's capacity by up to its size. In the least-cost case, J now keeps 3 MW more
-  than GenX's 3,815 MW, where it had 352 MW less (decision 2 of 2026-12-08), and K 21 MW more, where it had 39 MW less.
-- Gas duplication (decision of 2026-12-16): where GenX has more gas than a pool's units, units are still drawn at
-  random and copied whole, but a drawn unit is copied only if copying it brings the pool's gas capacity closer to
-  GenX's, above or below; otherwise the next unit is drawn. gas.py copied drawn units until the shortfall was covered,
-  so the last copy could take the pool above GenX's capacity by up to its size. In the least-cost case, F now has 41 MW
-  more than GenX's 3,507 MW, where it had 284 MW more (decision 2 of 2026-12-08).
-- Nuclear retirement (decision of 2026-12-16): existing nuclear units are retired oldest first, by Gold Book
+  ("Decision on new generation within a zone"). This replaces the location in "Decisions on siting", item 2 (the
+  retired gas units' buses), and the largest-load bus for storage and distributed solar; the matching to gas units in
+  that item is kept for the heat rate. Each bus gets its baseline load's share of the pool's, which splits the capacity
+  across the pool's NYISO zones by their load and, within each zone, across its buses by the buses' load. Buses with no
+  baseline load get none. The decision names hydrogen and other new generation; storage and distributed solar get the
+  same split, although all 8,971 MW of distributed solar in the least-cost case is existing capacity. New nuclear stays
+  one plant per pool, at the bus given below, and wind and solar keep the rules above. Battery technologies stay
+  separate units, so each keeps its duration.
+- Each hydrogen technology in a pool is still matched to gas units, for the report and for `--hydrogen-heat-rate plant`.
+  A retrofit is matched to the gas units gas.py retires in the pool. New hydrogen, and retrofits in a pool where no gas
+  retires, are matched to gas units sampled from the existing fleet: first units of the technology's type (combined
+  cycle, or combustion turbines and jet engines) in the pool, then any gas units in the pool, then units elsewhere in
+  New York. New hydrogen is matched to sampled units in every pool, including pools where gas retires; item 2 of
+  "Decisions on siting" sampled them only where no gas retires. Every hydrogen unit has a heat rate of 6.08 MMBtu/MWh,
+  or, with `--hydrogen-heat-rate plant`, the capacity-weighted heat rate of the matched units. This rule has not been
+  reviewed.
+- Gas retirement: gas units are still retired whole and in order (oldest first by default), but a unit is retired only
+  if retiring it brings its pool's gas capacity closer to GenX's; otherwise it stays, and the next unit is considered.
+  gas.py retired units in order until the retired capacity covered the excess, so the last unit retired could take the
+  pool below GenX's capacity by up to its size. In the least-cost case, J now keeps 3 MW more than GenX's 3,815 MW,
+  where it had 352 MW less ("Decisions on heat rates, gas, biomass and flexible demand", item 2), and K 21 MW more,
+  where it had 39 MW less.
+- Gas duplication: where GenX has more gas than a pool's units, units are still drawn at random and copied whole, but a
+  drawn unit is copied only if copying it brings the pool's gas capacity closer to GenX's, above or below; otherwise the
+  next unit is drawn. gas.py copied drawn units until the shortfall was covered, so the last copy could take the pool
+  above GenX's capacity by up to its size. In the least-cost case, F now has 41 MW more than GenX's 3,507 MW, where it
+  had 284 MW more ("Decisions on heat rates, gas, biomass and flexible demand", item 2).
+- Nuclear retirement: existing nuclear units are retired oldest first, by Gold Book
   in-service date, each only if retiring it brings the pool's nuclear closer to GenX's existing nuclear (the rule for
   gas), so a pool can keep a reactor and end above GenX's capacity, by at most half that reactor's size. siting.py
   retired units until the retired capacity covered the excess. GenX keeps all of New York's existing nuclear in the
   least-cost and MGA solutions of the base and policy studies, so the nuclear written for them is unchanged.
-- `--within-zone anchor` restores the rules of 2026-12-08: storage and distributed solar at each zone's largest-load
-  bus, and hydrogen at the buses of its matched gas units, in proportion to their capacity, or split by zone load
-  where the units lie outside the pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat
-  rate of the matched units at its bus when they are in the pool, and of all the matched units otherwise.
+- `--within-zone anchor` instead puts storage and distributed solar at each zone's largest-load bus, and hydrogen at the
+  buses of its matched gas units, in proportion to their capacity, or split by zone load where the units lie outside the
+  pool. Under `--hydrogen-heat-rate plant`, each hydrogen unit then takes the heat rate of the matched units at its bus
+  when they are in the pool, and of all the matched units otherwise. This option has not been reviewed.
 - New nuclear goes to the bus of the pool's oldest kept nuclear unit, else the pool's largest-load bus;
-  `--nuclear-bus POOL=BUS` chooses another.
-- Nuclear's cost (decision of 2026-12-16; it replaces the last sentence of the neighbors' hydrogen item below, which
-  kept nuclear's fixed cost): each nuclear unit, in New York and in the neighbor regions, takes GenX's cost: the fuel
+  `--nuclear-bus POOL=BUS` chooses another. This rule has not been reviewed.
+- Nuclear's cost (this replaces the last sentence of the neighbors' hydrogen item below, which kept nuclear's fixed
+  cost): each nuclear unit, in New York and in the neighbor regions, takes GenX's cost: the fuel
   price, averaged over the hours of `Fuels_data.csv`, times the heat rate, plus variable O&M. The neighbors' nuclear
   units also take their GenX resource's heat rate. In Current_Policy_p3 that is about $11.04/MWh for existing nuclear
   and $11.43/MWh for new nuclear. ACORN had priced New York's nuclear at $1.10/MWh and neighbors.py the neighbors' at
   $9/MWh, neither with a source. Biomass keeps its fixed cost.
-- Nuclear output floors (decision of 2026-12-16): New York's nuclear units and the neighbors' get `floor_practice`,
+- Nuclear output floors: New York's nuclear units and the neighbors' get `floor_practice`,
   taken from how nuclear stations are run, and `floor_engineering`, set by reactor design, each a fraction of available
   capacity; ACORN's `output_floor` key chooses one. New York does not get a floor of 1.0: as more wind and solar come
   on, its plants may be run differently. New York, ISO-NE and PJM take the practice floor of Bruce (0.6), the Ontario
@@ -299,9 +300,9 @@ GenX left unchanged (StartCap = EndCap).
   into one resource, so IESO takes Bruce's 6,300 MW (as IESO's Supply Overview lists it) at 0.6 and the rest at 0.97, a
   practice floor of 0.79; new nuclear in Ontario is assumed to run as Darlington and Pickering do. The values and their
   sources are in `src/data/nuclear_output_floors.csv` and `src/data/README.md`.
-- PJM ties (decision of 2026-12-14): the fixed limits are the columns `fixed_import_mw` and `fixed_export_mw` of
-  `src/data/genx_tie_map.csv`, and `ties` holds each to the Source's static limit. `--fixed-cap` sets a Source's cap in
-  both directions, in place of GenX's flows or the tie map's fixed limits.
+- PJM ties ("Decisions on offshore wind and missing ties", item 4): the fixed limits are the columns `fixed_import_mw`
+  and `fixed_export_mw` of `src/data/genx_tie_map.csv`, and `ties` holds each to the Source's static limit.
+  `--fixed-cap` sets a Source's cap in both directions, in place of GenX's flows or the tie map's fixed limits.
   - The directions, to be confirmed: HTP carries imports only, as Technical Bulletin 223 says, and Linden VFT and Ramapo
     have the same limit in both directions. HTP and Linden VFT share ACORN's Source at bus 81, so it imports up to 1,230
     MW and exports up to 315 MW; Ramapo's Source, at bus 75, carries 1,000 MW each way.
@@ -315,28 +316,29 @@ GenX left unchanged (StartCap = EndCap).
     660 MW, plus the 53 MW it builds from K to PJM_East). With these limits, ACORN's PJM Sources can import up to 3,865
     MW in an hour and export up to 2,950 MW (weather year 2012, with Neptune at its static 660 MW). So ACORN can import
     2,102 MW more from PJM than GenX planned with, all of it on the three ties that GenX's network lacks.
-- GenX's calendar (decision of 2026-12-15): GenX's hours are the 8,760 hours of 2012 from 1 January (EST), with 29
+- GenX's calendar: GenX's hours are the 8,760 hours of 2012 from 1 January (EST), with 29
   February, so they end on 30 December. `ties` dates GenX's representative days from 1 January 2012 and counts the days
   between a GenX day and an ACORN day by month and day (29 February as 28 February). The Python version dated them on
   a 365-day year, a day late from March; the parity cases pass `--genx-first-day 2001-01-01` to keep its dates. For
   the least-cost case in 2012 weather, 13 of the 365 days then match another representative day.
-- PJM_East and PJM_Rest (decision of 2026-12-14): `neighbors` keeps GenX's two PJM zones apart, as the regions PJM_East
+- PJM_East and PJM_Rest: `neighbors` keeps GenX's two PJM zones apart, as the regions PJM_East
   (ACORN's buses 124 and 125) and PJM_Rest (132, 134 and 138), where it had summed them as PJM. Juniata (bus 132) has no
-  tie to New York, so its tie-rating share of PJM_Rest's load and capacity is 0. Vivek also decided that day that the
-  buses' shares of PJM_East's and PJM_Rest's load and capacity follow generation rather than tie ratings, so `neighbors`
-  takes a table of shares (`--bus-shares`) for the regions it lists. The table is vsrikrish/ny-energy-transition's
-  `data/neighbors/pjm_bus_shares.csv` (branch pjm-split), from its `workflow/runs/pjm_bus_shares.jl`; with it, Juniata
+  tie to New York, so its tie-rating share of PJM_Rest's load and capacity is 0. The buses' shares of PJM_East's and
+  PJM_Rest's load and capacity follow generation rather than tie ratings, so `neighbors` takes a table of shares
+  (`--bus-shares`) for the regions it lists. The table is ny-energy-transition's `data/neighbors/pjm_bus_shares.csv`,
+  from its `workflow/runs/pjm_bus_shares.jl`; with it, Juniata
   takes 0.248 of PJM_Rest's load and capacity. Both regions' gas units take the NG_A2E price, as PJM's did. GenX's line
   from PJM_East to PJM_Rest (9,980 MW existing) sets ACORN's interface between the two regions (`IF_14`, the six
   branches between their buses) to its existing plus new capacity; the least-cost solution and all 61 rows of
   inputs_p3's MGA expansion table build 798 MW, for 10,778 MW.
-- Neighbors' hydrogen (decision of 2026-12-14): Vivek decided that the neighbor regions' hydrogen units be costed on New
-  York's basis. They are priced as ACORN prices New York's, heat rate times hydrogen price with no variable O&M, but
-  each takes its GenX resource's Heat_Rate_MMBTU_per_MWh (9.72 for hydrogen_fframe_ct and 6.08 for hydrogen_hframe_cc,
-  retrofits included), where New York's units all take 6.08 (decision of 2026-12-08). At the case's hydrogen price
-  ($29.26/MMBtu in Current_Policy_p3) a combustion turbine costs $284.4/MWh and a combined cycle $177.9/MWh;
-  neighbors.py had fixed $150 and $100 with heat rates of 9.7 and 6.4. Nuclear and biomass keep their fixed costs.
-- Neighbors' load growth (decision of 2026-12-15): `neighbors --growth` chooses how the neighbor regions' load grows
+- Neighbors' hydrogen: the neighbor regions' hydrogen units are costed on New York's basis. They are priced as ACORN
+  prices New York's, heat rate times hydrogen price with no variable O&M, but each takes its GenX resource's
+  Heat_Rate_MMBTU_per_MWh (9.72 for hydrogen_fframe_ct and 6.08 for hydrogen_hframe_cc, retrofits included), where New
+  York's units all take 6.08 ("Decisions on heat rates, gas, biomass and flexible demand", item 1). At the case's
+  hydrogen price ($29.26/MMBtu in Current_Policy_p3) a combustion turbine costs $284.4/MWh and a combined cycle
+  $177.9/MWh; neighbors.py had fixed $150 and $100 with heat rates of 9.7 and 6.4. Nuclear and biomass keep their fixed
+  costs.
+- Neighbors' load growth: `neighbors --growth` chooses how the neighbor regions' load grows
   from its 2019 level, through `monthly_factors.csv`. `ny`, the default, gives every region New York's monthly factors,
   as before. `efs` scales New York's growth in each component by the region's growth in an EFS scenario relative to
   New York's: factor_r(m) = 1 + (base - 1) g_other + res g_res R(m)/B(m) + com g_com C(m)/B(m), where base, res and com
@@ -347,8 +349,8 @@ GenX left unchanged (StartCap = EndCap).
   Columbia), PJM_Rest Pennsylvania, Ohio, West Virginia, Virginia and Illinois. IESO, outside EFS, keeps New York's
   factors. As in New York's factors, light-duty vehicles are left out; the neighbors' EV load can be added as a
   series of its own. With `efs` the file has a region column, which ACORN reads from
-  NY-Energy-Transition/ACORN.jl#48.
-- Neighbors' thermal units by fuel and unit type (decision of 2026-12-16): the neighbors' thermal units can be merged
+  v0.4.0 on.
+- Neighbors' thermal units by fuel and unit type: the neighbors' thermal units can be merged
   into one representative unit per fuel and UnitType at each bus (`thermal = "type"`), for an approximate merit order
   and a smaller model; exact dispatch of the neighbors' fleets is not needed. Gas combined cycles and combustion
   turbines stay apart because they peak differently. Gas steam units, a small share of the gas fleet with the
@@ -358,12 +360,12 @@ GenX left unchanged (StartCap = EndCap).
   least-cost solution, 98 units become 50; ISONE's gas combined cycles are 19,385 MW at 6.98 MMBtu/MWh and its
   turbines 1,532 MW at 10.5, and PJM_Rest's are 42,478 MW at 7.02 and 29,739 MW at 10.41. `units`, one unit per
   technology and bus, stays the default.
-- Neighbors' storage by bus (decision of 2026-12-16): the neighbors' storage units can be merged into one unit per bus
+- Neighbors' storage by bus: the neighbors' storage units can be merged into one unit per bus
   (`storage = "bus"`), with the bus's summed power (EndCap) and energy (EndEnergyCap), so a bus's batteries and pumped
   storage become one unit whose duration is their energy over their power. ACORN builds every neighbor storage unit
   with New York's efficiency and costs, so no other parameter is merged. For the least-cost solution, 28 units become
   11. `units` stays the default.
-- Neighbors' load from GenX's demand (decision of 2026-12-16): `--growth genx` scales each region's network load
+- Neighbors' load from GenX's demand: `--growth genx` scales each region's network load
   (NYLoadModel.jl's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's demand in the region's zone,
   month by month; other weather years keep the network's variation with temperature. factor_r(m) is GenX's demand in
   month m over the network load in 2012 weather, both summed over the same hours (`genx_factors`), so in 2012 weather
@@ -385,7 +387,7 @@ GenX left unchanged (StartCap = EndCap).
   starting on a Saturday (2011 or 2022) puts them, and its hour k correlates with ACORN's IESO series (UTC) at hour
   k + 5 at 0.64, against 0.11 at hour k. The factors still give ACORN's IESO load GenX's monthly energy, but GenX's
   IESO days do not correspond to 2012's.
-- Additive growth (decision of 2026-12-17): `--additive-growth` lists regions whose growth to GenX's demand is added
+- Additive growth: `--additive-growth` lists regions whose growth to GenX's demand is added
   to their network load as a constant MW in each month (`add_mw` in `monthly_factors.csv`, with a factor of 1) instead
   of scaling it. In 2012 weather the month's energy is the same either way, but the load's hourly variation stays as
   large as in the network load. Scaling IESO's network load by 1.45-1.85 to GenX's 219.0 TWh gave ACORN Ontario peaks
@@ -396,11 +398,11 @@ GenX left unchanged (StartCap = EndCap).
   8.4 GW) and smallest at midday (about 6.4 GW), so a constant MW in each month understates it overnight and
   overstates it at midday. With the growth added, Ontario's peak is 34.7 GW in 2012 weather and 36.1 GW in 1994
   weather. The meta-repository sets it for IESO only.
-- Restored retirements (decision of 2026-12-17): GenX's IESO zone can retire gas but has no candidates for new
+- Restored retirements: GenX's IESO zone can retire gas but has no candidates for new
   capacity, so the least-cost solutions of the study's four policies retire 2.6 to 4.2 GW of Ontario's gas. IESO's
   2040 plan keeps 6.1 GW of existing gas under new contracts (2026 Annual Planning Outlook). `--restore-retired` gives
   back what GenX retired, so every solution has the same Ontario fleet. The meta-repository sets it for IESO only.
-- Capacity requirement (decision of 2026-12-17): IESO's total resource requirement for 2040 is 35,262 MW, a peak of
+- Capacity requirement: IESO's total resource requirement for 2040 is 35,262 MW, a peak of
   30,825 MW plus a reserve margin of 14.4% for a loss of load expectation of 0.1 days a year, with resources counted at
   its capacity contribution factors (2026 Annual Planning Outlook). With the restored fleet and those factors, GenX's
   Ontario has 33,034 MW of credit in summer and 34,097 MW in winter, so `--firm` adds 2,380 MW of combustion turbines.
@@ -412,12 +414,12 @@ GenX left unchanged (StartCap = EndCap).
   candidate. Hydrogen and rng (renewable natural gas) are options for testing how the turbines' fuel changes the CO2
   that New York's imports carry.
 
-## Port to Julia (2026-12-13)
+## Port to Julia
 
-Vivek Srikrishnan decided on 2026-12-13 to build every tool in Julia, so the Python package `genx_tools` became
-the Julia package GenXTools. The port had to write the same files as the Python version, byte for byte, for the
-genx_lc run and for the synthetic parity cases in `test/parity/` (`docs/parity.md`); the checks
-ran on macOS on Apple silicon. Matching bytes rather than values within a tolerance needed these choices:
+Every tool of the study is built in Julia, so the Python package `genx_tools` became the Julia package GenXTools. The
+port had to write the same files as the Python version, byte for byte, for the genx_lc run and for the synthetic parity
+cases in `test/parity/` (`docs/parity.md`); the checks ran on macOS on Apple silicon. Matching bytes rather than values
+within a tolerance needed these choices:
 - Random draws reproduce numpy's `default_rng(seed)` (`src/nprandom.jl`), not Julia's generators, so that with a given
   seed the Julia version retires, duplicates and samples the gas units the Python version did, and runs built before the
   port can be rebuilt.

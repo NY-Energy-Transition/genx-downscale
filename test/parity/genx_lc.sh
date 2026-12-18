@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the genx_lc run with GenXTools and compare every file with a build of the Python package genx_tools.
 #
-# The steps follow workflow/build_run.sh of the meta-repo, vsrikrish/ny-energy-transition, without its htp975
+# The steps follow workflow/build_run.sh of the meta-repo, ny-energy-transition, without its htp975
 # sensitivity: build, then the load series and configs from NYLoadModel.jl, then series and ties, then the meta-repo's
 # runs/genx_lc/simulation.json. The Python build is made with the same steps by the Python package genx_tools
 # (src/genx_tools/ at commit 92ee7df) and passed in as <python run>; compare.jl then reports each file as identical

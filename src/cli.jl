@@ -290,7 +290,7 @@ function cli_settings(; testing::Bool=false)
             help = "regions, separated by commas, whose growth to GenX's demand is added to their load as a constant " *
                    "MW in each month (monthly_factors.csv's add_mw) instead of scaling it, for --growth genx"
         "--efs-dir"
-            help = "EFS profiles by state (efs_<electrification>_<technology>_<state>.csv, as ny-load-model's " *
+            help = "EFS profiles by state (efs_<electrification>_<technology>_<state>.csv, as NYLoadModel.jl's " *
                    "download_efs writes them), for --growth efs"
         "--efs-electrification"
             default = "High"

@@ -31,9 +31,9 @@ Two sets of checks back this up:
   file with a Python build. All 37 files and links are identical, apart from the files that the departures below
   change: the 15 files of `config/gen/`, 6 of `config/grid/` and 4 of `config/load/`, `simulation.json`, the wind,
   solar, tie-limit, tie-limit summary, day-map and borrowed-series files in `time_series/`, and the run's five links
-  to hydro and load series (two in ACORN.jl, three from ny-load-model). `genx_lc.sh` takes, in order, an ACORN.jl
+  to hydro and load series (two in ACORN.jl, three from NYLoadModel.jl). `genx_lc.sh` takes, in order, an ACORN.jl
   checkout, ny-energy-transition's `runs/genx_lc/simulation.json`, the GenX case directory, the CPA table,
-  ny-load-model's series directory, the Python build and the directory to write:
+  NYLoadModel.jl's series directory, the Python build and the directory to write:
 
 ```
 test/parity/genx_lc.sh <ACORN.jl checkout> <genx_lc simulation.json> <GenX case dir> <CPA table> \

@@ -519,7 +519,7 @@ day or with the weather, as from industry, data centers and managed EV charging.
 would make the region's load in 2012 weather negative in some hour.
 
 `case_dir` is a GenX case whose system/Demand_data.csv has all 8760 hours of the year. `neighbor_load` is
-neighbor_load_2012.csv as NY-Energy-Transition/ny-load-model writes it: a datetime column (UTC, on the 2019 calendar),
+neighbor_load_2012.csv as NY-Energy-Transition/NYLoadModel.jl writes it: a datetime column (UTC, on the 2019 calendar),
 then each region's load in MW. A month's hours are the rows of `neighbor_load` whose datetime falls in it, which are
 the hours that ACORN applies the month's factor to. Row k of Demand_data.csv is taken as the hour of row k of
 `neighbor_load`. Both sums then cover the same hours, so ACORN's neighbor load in 2012 weather equals GenX's demand in

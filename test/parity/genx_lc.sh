@@ -2,7 +2,7 @@
 # Build the genx_lc run with GenXTools and compare every file with a build of the Python package genx_tools.
 #
 # The steps follow workflow/build_run.sh of the meta-repo, vsrikrish/ny-energy-transition, without its htp975
-# sensitivity: build, then the load series and configs from ny-load-model, then series and ties, then the meta-repo's
+# sensitivity: build, then the load series and configs from NYLoadModel.jl, then series and ties, then the meta-repo's
 # runs/genx_lc/simulation.json. The Python build is made with the same steps by the Python package genx_tools
 # (src/genx_tools/ at commit 92ee7df) and passed in as <python run>; compare.jl then reports each file as identical
 # or not.
@@ -11,7 +11,7 @@
 #                               <load series dir> <python run> <out> [year]
 #   <ACORN.jl checkout>     reference run runs/test_run, fuel prices and the historical series
 #   <genx_lc simulation.json>  the meta-repo's runs/genx_lc/simulation.json
-#   <load series dir>       ny-load-model's series for the year (load_<component>_<year>.csv), with the matching
+#   <load series dir>       NYLoadModel.jl's series for the year (load_<component>_<year>.csv), with the matching
 #                           load_<component>_config.csv files in <load series dir>/../config
 #   <out>                   run directory to write; outside this repository
 # JULIA sets the Julia command (default julia), e.g. JULIA="julia +1.12" with juliaup.

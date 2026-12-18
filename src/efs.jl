@@ -1,7 +1,7 @@
 # The growth of each neighbor region's load in an EFS scenario (NREL's Electrification Futures Study), for the monthly
 # load factors' "efs" growth (`monthly_factors`). EFS gives hourly load by state, sector and subsector in 2012 weather,
 # for 2018 and the model years 2020, 2024, 2030, 2040 and 2050. This file reads one scenario's profiles state by state,
-# in the files that NY-Energy-Transition/ny-load-model's `download_efs` writes from EFS's zips:
+# in the files that NY-Energy-Transition/NYLoadModel.jl's `download_efs` writes from EFS's zips:
 # efs_<electrification>_<technology>_<state>.csv, with columns Year, LocalHourID, Sector, Subsector and LoadMW.
 #
 # A region is a set of whole states (`EFS_STATES`): ISO-NE's six states, and for GenX's two PJM zones the states that
@@ -17,7 +17,7 @@ const EFS_STATES = ["ISONE" => ["CT", "MA", "ME", "NH", "RI", "VT"], "PJM_East" 
 """EFS's base year, from which growth is measured."""
 const EFS_BASE_YEAR = 2018
 
-"""The EFS subsectors of the components of New York's load scaling, as ny-load-model's `EFS_END_USES` groups them:
+"""The EFS subsectors of the components of New York's load scaling, as NYLoadModel.jl's `EFS_END_USES` groups them:
 res and com are the residential and commercial heat pumps' end uses, ev light-duty vehicles. Every other subsector is
 other, whose growth the baseline's level stands for."""
 const EFS_COMPONENTS = Dict(("Residential", "space heating and cooling") => "res",
@@ -26,7 +26,7 @@ const EFS_COMPONENTS = Dict(("Residential", "space heating and cooling") => "res
                             ("Commercial", "water heating") => "com",
                             ("Transportation", "light-duty vehicles") => "ev")
 
-"""A state's file of EFS profiles in `dir`, as ny-load-model's `download_efs` names it."""
+"""A state's file of EFS profiles in `dir`, as NYLoadModel.jl's `download_efs` names it."""
 efs_path(dir::AbstractString, electrification::AbstractString, technology::AbstractString, state::AbstractString) =
     joinpath(dir, "efs_$(lowercase(electrification))_$(lowercase(technology))_$(lowercase(state)).csv")
 
@@ -37,7 +37,7 @@ Annual energy (TWh) of one state's EFS profiles in each of `years`, by component
 by (year, component). A year the file lacks is an error.
 """
 function efs_energy(path::AbstractString, years)
-    isfile(path) || throw(ArgumentError("no $path: ny-load-model's download_efs writes it from EFS's zip"))
+    isfile(path) || throw(ArgumentError("no $path: NYLoadModel.jl's download_efs writes it from EFS's zip"))
     f = CSV.File(path; select=["Year", "Sector", "Subsector", "LoadMW"],
                  types=Dict("Year" => Int, "Sector" => String, "Subsector" => String, "LoadMW" => Float64))
     total = Dict((Int(y), c) => 0.0 for y in years for c in ("other", "res", "com", "ev"))

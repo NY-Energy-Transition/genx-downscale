@@ -1,7 +1,7 @@
 # The growth of each neighbor region's load in an EFS scenario (NREL's Electrification Futures Study), for the monthly
 # load factors' "efs" growth (`monthly_factors`). EFS gives hourly load by state, sector and subsector in 2012 weather,
 # for 2018 and the model years 2020, 2024, 2030, 2040 and 2050. This file reads one scenario's profiles state by state,
-# in the files that NY-Energy-Transition/NYLoadModel.jl's `download_efs` writes from EFS's zips:
+# in the files that acorn-model/NYLoadModel.jl's `download_efs` writes from EFS's zips:
 # efs_<electrification>_<technology>_<state>.csv, with columns Year, LocalHourID, Sector, Subsector and LoadMW.
 #
 # A region is a set of whole states (`EFS_STATES`): ISO-NE's six states, and for GenX's two PJM zones the states that

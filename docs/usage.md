@@ -127,7 +127,7 @@ its buses in proportion to their ties' ratings, so a bus without a tie to New Yo
 `--bus-shares <table>` sets the shares of the regions the table lists instead: its columns are region, bus_id and share,
 and each listed region's shares must sum to 1 over its own buses. Set `"neighbors"` to `"nodes"` and `"zonal_shedding"`
 to `true` in the run's `simulation.json`. ACORN also reads the neighbors' hourly load (`neighbor_load_<year>.csv`, with
-columns ISONE, PJM_East, PJM_Rest and IESO, as in NY-Energy-Transition/NYLoadModel.jl's release `data-2026-12-14`) and
+columns ISONE, PJM_East, PJM_Rest and IESO, as in acorn-model/NYLoadModel.jl's release `data-2026-12-14`) and
 capacity factors (`neighbor_wind_<year>.csv`, `neighbor_solar_<year>.csv`, `neighbor_hydro_<year>.csv`) from
 `TIMESERIES_DIR`; this package does not write them.
 
@@ -138,7 +138,7 @@ default, every region takes New York's monthly factors, and the file has columns
 region's factors scale New York's growth in other load, ResStock and ComStock by the region's growth in an EFS
 scenario relative to New York's (`--efs-electrification`, `--efs-technology` and `--efs-year`; High, Moderate and
 2040 by default), and the file has columns region, month and factor. `--efs-dir` holds the scenario's profiles of New
-York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as NY-Energy-Transition/NYLoadModel.jl's
+York and of the regions' states (`EFS_STATES` in `src/efs.jl`), as acorn-model/NYLoadModel.jl's
 `download_efs` writes them. IESO, which EFS does not cover, takes New York's factors. With `genx`, each region's
 factors scale its network load (NYLoadModel.jl's `neighbor_load_<year>.csv`, which ACORN reads) to the GenX case's
 demand month by month, so that in 2012 weather the load in each month equals GenX's demand in the region's zone; other
@@ -147,11 +147,11 @@ directory), whose `system/Demand_data.csv` must have all 8760 hours, and the net
 (`--neighbor-load <neighbor_load_2012.csv>`); it ignores `--load-dir` and `--years`, which the command still
 requires. Like New York's fitted load, GenX's demand is gross of distributed PV. It also includes the regions' EV
 charging, so a run with these factors should not add the neighbors' EV load. As with `efs`, the file has columns
-region, month and factor. ACORN reads the region column from NY-Energy-Transition/ACORN.jl#48 on; earlier versions
+region, month and factor. ACORN reads the region column from acorn-model/ACORN.jl#48 on; earlier versions
 need the default. With `genx`, `--additive-growth` lists regions (separated by commas) whose growth to GenX's demand
 is added to their network load as a constant MW in each month instead of scaling it: their factor is 1, and the file
 gains a column add_mw with the month's growth (0 for the other regions), which ACORN adds to every hour of the month
-from NY-Energy-Transition/ACORN.jl#70 on. In 2012 weather the month's energy is the same either way, but the
+from acorn-model/ACORN.jl#70 on. In 2012 weather the month's energy is the same either way, but the
 load's hourly variation stays as large as in the network load.
 
 ### Thermal and storage units
@@ -197,7 +197,7 @@ The region gets enough turbines, whatever their fuel, to cover each season's sho
 rounded up to a whole MW. They are split over its buses like its load, named like `IESO_added_gas_ct_102` and given
 the heat rate of a new F-frame gas turbine (9.7 MMBtu/MWh). Gas turbines take the region's gas price column. Hydrogen
 turbines have a constant cost of the heat rate times fuel_price, or times the GenX case's hydrogen price without it;
-rng turbines (renewable natural gas) need fuel_price. From NY-Energy-Transition/ACORN.jl#71 on, ACORN
+rng turbines (renewable natural gas) need fuel_price. From acorn-model/ACORN.jl#71 on, ACORN
 counts the rng turbines' CO2 as biogenic. It counts the hydrogen turbines' fuel as it does GenX's hydrogen units': as
 hydrogen, with no CO2, or as rng when ACORN's option hydrogen_fuel is "rng". `--thermal type` does not merge the added
 turbines, and the summary's added_mw gives their MW.

@@ -1,4 +1,4 @@
-# What the package reads from an ACORN run (ACORN.jl: https://github.com/NY-Energy-Transition/ACORN.jl).
+# What the package reads from an ACORN run (ACORN.jl: https://github.com/acorn-model/ACORN.jl).
 #
 # A run directory holds simulation.json and config/{gen,grid,load}/; its hourly series are in a separate
 # time_series/<climate> directory, one file per series and year (load_baseline_1983.csv, hydro_1983.csv, ...), 8760

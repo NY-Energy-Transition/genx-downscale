@@ -35,7 +35,7 @@ Reference data for the package's functions (files in `src/`).
   `rating_ub`, `zones`), with ACORN's interfaces 13 (its K-J branch, ±175 MW) and 14 (between PJM_East and PJM_Rest,
   at GenX's existing 9,980 MW) added. `transmission.jl` adds GenX's builds to these limits.
 - `existing_nuclear.csv`: the four existing NY nuclear units (Ginna, FitzPatrick, Nine Mile Point 1 and 2) as
-  ACORN's `runs/test_run/config/gen/nuclear_config.csv` has them (commit f1d2d07 of NY-Energy-Transition/ACORN.jl),
+  ACORN's `runs/test_run/config/gen/nuclear_config.csv` has them (commit f1d2d07 of acorn-model/ACORN.jl),
   with each unit's PTID added from `goldbook_2026_in_service.csv`. `siting.jl` retires them oldest first, by their
   in-service dates in that file.
 - `offshore_sites.csv`: one row for each offshore wind project whose point of interconnection (POI) is in zone J or K

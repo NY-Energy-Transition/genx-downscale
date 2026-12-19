@@ -3,7 +3,7 @@
 **GenXTools**
 
 GenXTools turns a GenX capacity-expansion solution for New York into the inputs of an
-[ACORN](https://github.com/NY-Energy-Transition/ACORN.jl) production-cost run.
+[ACORN](https://github.com/acorn-model/ACORN.jl) production-cost run.
 
 ## Purpose
 
@@ -28,7 +28,7 @@ GenXTools reads a GenX solution and an ACORN run, neither of which is in this re
   [ny-energy-transition](https://github.com/vsrikrish/ny-energy-transition)'s `workflow/get_genx.sh` copies the
   least-cost Current Policy case and the study's MGA tables from two shared Google Drive folders, which need read
   access.
-- An ACORN run: a run directory of [ACORN.jl](https://github.com/NY-Energy-Transition/ACORN.jl), such as
+- An ACORN run: a run directory of [ACORN.jl](https://github.com/acorn-model/ACORN.jl), such as
   `runs/test_run`, and ACORN's weekly fuel prices.
 
 `src/data/` holds the reference tables: New York's existing thermal fleet and 2030 interface limits from
@@ -57,7 +57,7 @@ also needs `pdftotext`, which comes with Poppler.
 ### Instructions
 
 ```
-git clone https://github.com/NY-Energy-Transition/genx-tools.git
+git clone https://github.com/acorn-model/genx-tools.git
 cd genx-tools
 julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
 ```
@@ -66,7 +66,7 @@ To use a release, check out its tag, such as `v0.5.0`. As a submodule of another
 instantiate it from that project's root:
 
 ```
-git submodule add https://github.com/NY-Energy-Transition/genx-tools.git genx-tools
+git submodule add https://github.com/acorn-model/genx-tools.git genx-tools
 julia --project=genx-tools -e 'using Pkg; Pkg.instantiate()'
 ```
 
@@ -124,7 +124,7 @@ Then set `RUN_NAME=<run>` and `TIMESERIES_DIR=<ACORN.jl>/runs/<run>/time_series`
 
 ## Contribution Guidelines
 
-Please report bugs in the repository's [GitHub issues](https://github.com/NY-Energy-Transition/genx-tools/issues), and
+Please report bugs in the repository's [GitHub issues](https://github.com/acorn-model/genx-tools/issues), and
 propose changes as pull requests. `julia --project=. -e 'using Pkg; Pkg.test()'` runs the tests. The parity tests fail
 when a change alters any output of the parity cases; the pull request should then say why
 ([docs/parity.md](docs/parity.md)). The recorded outputs come from macOS on Apple silicon, so on another platform the

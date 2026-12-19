@@ -129,7 +129,7 @@ for "gas", which the added turbines take whatever their fuel.
 The added turbines burn `fuel`: "gas" (natural gas, at the region's weekly gas price, `NEIGHBOR_GAS_COLUMN`),
 "hydrogen" (FuelType Hydrogen, at a constant cost: the heat rate times `fuel_price` in \$/MMBtu, or times the GenX
 case's hydrogen price without it) or "rng" (renewable natural gas, FuelType rng, at a constant cost, which needs
-`fuel_price`). From NY-Energy-Transition/ACORN.jl#71 on, ACORN counts the rng turbines' CO2 as biogenic.
+`fuel_price`). From acorn-model/ACORN.jl#71 on, ACORN counts the rng turbines' CO2 as biogenic.
 It counts the hydrogen turbines' fuel as it does GenX's hydrogen units': as hydrogen, with no CO2, or as rng when
 ACORN's option hydrogen_fuel is "rng".
 
@@ -512,14 +512,14 @@ factors to that year's network load, so the load keeps the network's variation w
 A region in `additive` instead has a factor of 1 and gets its growth as add_mw: GenX's demand in month m less the
 network load, summed over the month's hours and divided by their number (rounded to 0.1 MW). The table then has an
 add_mw column, 0 for the other regions, which ACORN adds to the region's load in every hour of the month
-(NY-Energy-Transition/ACORN.jl#70 on). In 2012 weather the month's energy is the same either way, but scaling
+(acorn-model/ACORN.jl#70 on). In 2012 weather the month's energy is the same either way, but scaling
 grows the load's hourly variation with it, while added growth leaves it as large as in the network load. Within a
 month, adding positive growth gives a lower peak than scaling the load, and suits growth that varies little over the
 day or with the weather, as from industry, data centers and managed EV charging. It is an error if the added growth
 would make the region's load in 2012 weather negative in some hour.
 
 `case_dir` is a GenX case whose system/Demand_data.csv has all 8760 hours of the year. `neighbor_load` is
-neighbor_load_2012.csv as NY-Energy-Transition/NYLoadModel.jl writes it: a datetime column (UTC, on the 2019 calendar),
+neighbor_load_2012.csv as acorn-model/NYLoadModel.jl writes it: a datetime column (UTC, on the 2019 calendar),
 then each region's load in MW. A month's hours are the rows of `neighbor_load` whose datetime falls in it, which are
 the hours that ACORN applies the month's factor to. Row k of Demand_data.csv is taken as the hour of row k of
 `neighbor_load`. Both sums then cover the same hours, so ACORN's neighbor load in 2012 weather equals GenX's demand in
